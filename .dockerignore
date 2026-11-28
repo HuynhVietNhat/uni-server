@@ -1,0 +1,8 @@
+.git
+.env
+secrets
+bin
+**/node_modules
+**/dist
+docs
+spec.md

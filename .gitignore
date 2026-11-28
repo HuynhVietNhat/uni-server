@@ -1,0 +1,15 @@
+# Build output
+/bin/
+dist/
+coverage.out
+
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+/secrets/*
+!/secrets/.gitkeep
+
+# OS
+.DS_Store
