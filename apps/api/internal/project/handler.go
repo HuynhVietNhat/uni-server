@@ -7,20 +7,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v4"
 
 	"github.com/your-org/unified-server/apps/api/internal/auth"
 	"github.com/your-org/unified-server/apps/api/internal/iam"
+	"github.com/your-org/unified-server/apps/api/internal/platform/database"
 	"github.com/your-org/unified-server/apps/api/internal/platform/httpx"
 	"github.com/your-org/unified-server/apps/api/internal/store"
-)
-
-// PostgreSQL error codes: https://www.postgresql.org/docs/current/errcodes-appendix.html
-const (
-	pgUniqueViolation     = "23505"
-	pgForeignKeyViolation = "23503"
 )
 
 const resourceTypeProject = "PROJECT"
@@ -69,20 +63,14 @@ type updateRequest struct {
 	Description *string `json:"description"`
 }
 
-type pageMeta struct {
-	Limit   int  `json:"limit"`
-	Offset  int  `json:"offset"`
-	HasMore bool `json:"has_more"`
-}
-
 func (h *Handler) list(c echo.Context) error {
 	p := auth.PrincipalFrom(c)
 	if err := iam.Check(p.Role(), iam.ActionProjectView); err != nil {
 		return err
 	}
-	limit, offset, problem := parsePage(c.QueryParam("limit"), c.QueryParam("offset"))
-	if problem != "" {
-		return httpx.NewError(http.StatusBadRequest, "INVALID_PAGINATION", problem)
+	limit, offset, err := httpx.ParsePage(c)
+	if err != nil {
+		return err
 	}
 
 	// Fetch one extra row to learn whether another page exists.
@@ -103,7 +91,7 @@ func (h *Handler) list(c echo.Context) error {
 	for _, row := range rows {
 		items = append(items, toDTO(row))
 	}
-	return httpx.DataWithMeta(c, http.StatusOK, items, pageMeta{Limit: limit, Offset: offset, HasMore: hasMore})
+	return httpx.DataWithMeta(c, http.StatusOK, items, httpx.PageMeta{Limit: limit, Offset: offset, HasMore: hasMore})
 }
 
 func (h *Handler) create(c echo.Context) error {
@@ -135,7 +123,7 @@ func (h *Handler) create(c echo.Context) error {
 		Slug:           projectSlug,
 		Description:    description,
 	})
-	if isPgError(err, pgUniqueViolation) {
+	if database.IsError(err, database.UniqueViolation) {
 		return httpx.NewError(http.StatusConflict, "PROJECT_SLUG_TAKEN",
 			"A project with the same slug already exists, choose a different name")
 	}
@@ -232,7 +220,7 @@ func (h *Handler) remove(c echo.Context) error {
 		return err
 	}
 	deleted, err := q.DeleteProject(ctx, store.DeleteProjectParams{ID: current.ID, OrganizationID: current.OrganizationID})
-	if isPgError(err, pgForeignKeyViolation) {
+	if database.IsError(err, database.ForeignKeyViolation) {
 		return httpx.NewError(http.StatusConflict, "PROJECT_NOT_EMPTY", "Delete the project's applications first")
 	}
 	if err != nil {
@@ -267,9 +255,4 @@ func (h *Handler) load(c echo.Context, p *auth.Principal) (store.Project, error)
 
 func toDTO(p store.Project) projectDTO {
 	return projectDTO{ID: p.ID, Name: p.Name, Slug: p.Slug, Description: p.Description, CreatedAt: p.CreatedAt}
-}
-
-func isPgError(err error, code string) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == code
 }

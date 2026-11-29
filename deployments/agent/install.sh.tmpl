@@ -1,0 +1,297 @@
+#!/bin/sh
+# Unified Server Agent installer (spec 15.3).
+#
+# Served by the Control Plane at [[.ControlPlaneURL]]/agent/v1/install.sh
+#
+#   Install:    curl -fsSL [[.ControlPlaneURL]]/agent/v1/install.sh | sudo UNIFIED_TOKEN=<token> sh
+#   Upgrade:    curl -fsSL [[.ControlPlaneURL]]/agent/v1/install.sh | sudo sh -s -- --upgrade
+#   Roll back:  curl -fsSL [[.ControlPlaneURL]]/agent/v1/install.sh | sudo sh -s -- --rollback
+#   Uninstall:  curl -fsSL [[.ControlPlaneURL]]/agent/v1/install.sh | sudo sh -s -- --uninstall
+#
+# The Agent binary is verified against the Ed25519 release key embedded below
+# before anything is installed. Before you run this script, check that the
+# key's fingerprint matches the one published in the Unified Server
+# documentation:
+#
+#   [[.ReleaseKeyFingerprint]]
+#
+# The installed Agent pins this key in /etc/unified-agent/release.pub, and
+# --upgrade verifies new binaries against the pinned key, not the one served
+# with this script.
+
+set -eu
+
+CONTROL_PLANE_URL='[[.ControlPlaneURL]]'
+GATEWAY_URL='[[.GatewayURL]]'
+GATEWAY_FINGERPRINT='[[.GatewayFingerprint]]'
+RELEASE_KEY_FINGERPRINT='[[.ReleaseKeyFingerprint]]'
+
+BIN=/usr/local/bin/unified-agent
+PREVIOUS_BIN=/usr/local/bin/unified-agent.previous
+CONFIG_DIR=/etc/unified-agent
+STATE_DIR=/var/lib/unified-agent
+UNIT_FILE=/etc/systemd/system/unified-agent.service
+PINNED_KEY=/etc/unified-agent/release.pub
+AGENT_USER=unified-agent
+SERVICE=unified-agent
+MIN_DOCKER_MAJOR=24
+
+info() { printf '==> %s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+	cat <<'USAGE'
+Usage: install.sh [--upgrade | --rollback | --uninstall]
+
+Without an option, installs and registers the Agent. Registration needs the
+one-time token from the dashboard in UNIFIED_TOKEN.
+USAGE
+}
+
+release_public_key() {
+	cat <<'RELEASE_KEY'
+[[.ReleasePublicKey]]
+RELEASE_KEY
+}
+
+write_unit() {
+	cat >"$UNIT_FILE.tmp" <<'UNIT'
+[[.Unit]]
+UNIT
+	chmod 0644 "$UNIT_FILE.tmp"
+	mv -f "$UNIT_FILE.tmp" "$UNIT_FILE"
+}
+
+write_default_policy() {
+	cat >"$CONFIG_DIR/policy.yaml.tmp" <<'POLICY'
+[[.Policy]]
+POLICY
+	chown root:root "$CONFIG_DIR/policy.yaml.tmp"
+	chmod 0644 "$CONFIG_DIR/policy.yaml.tmp"
+	mv -f "$CONFIG_DIR/policy.yaml.tmp" "$CONFIG_DIR/policy.yaml"
+}
+
+write_config() {
+	cat >"$CONFIG_DIR/agent.yaml.tmp" <<CONFIG
+# Written by the Unified Server installer.
+control_plane_url: '$GATEWAY_URL'
+gateway_fingerprint: '$GATEWAY_FINGERPRINT'
+state_dir: $STATE_DIR
+policy_file: $CONFIG_DIR/policy.yaml
+CONFIG
+	chown "root:$AGENT_USER" "$CONFIG_DIR/agent.yaml.tmp"
+	chmod 0640 "$CONFIG_DIR/agent.yaml.tmp"
+	mv -f "$CONFIG_DIR/agent.yaml.tmp" "$CONFIG_DIR/agent.yaml"
+}
+
+need_root() {
+	[ "$(id -u)" -eq 0 ] || fail "run the installer as root, for example: curl ... | sudo sh"
+}
+
+detect_arch() {
+	case "$(uname -m)" in
+	x86_64 | amd64) echo amd64 ;;
+	aarch64 | arm64) echo arm64 ;;
+	*) fail "unsupported architecture $(uname -m); amd64 and arm64 are supported" ;;
+	esac
+}
+
+check_requirements() {
+	[ "$(uname -s)" = Linux ] || fail "Linux is required"
+	[ -d /run/systemd/system ] || fail "systemd is required; distributions without it (for example Alpine with OpenRC) are not supported"
+	detect_arch >/dev/null
+	for cmd in curl install useradd usermod runuser systemctl getent; do
+		command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is required"
+	done
+	command -v openssl >/dev/null 2>&1 ||
+		fail "openssl is required to verify the Agent signature (apt-get install openssl, or dnf install openssl)"
+	openssl pkeyutl -help 2>&1 | grep -q -- -rawin ||
+		fail "OpenSSL 3.0 or later is required to verify the Agent signature (found: $(openssl version))"
+
+	command -v docker >/dev/null 2>&1 ||
+		fail "Docker Engine $MIN_DOCKER_MAJOR or later is required: https://docs.docker.com/engine/install/"
+	docker_version=$(docker version --format '{{.Server.Version}}' 2>/dev/null) ||
+		fail "cannot reach the Docker daemon; start it with: systemctl start docker"
+	docker_major=${docker_version%%.*}
+	case $docker_major in
+	'' | *[!0-9]*) fail "cannot parse the Docker version '$docker_version'" ;;
+	esac
+	[ "$docker_major" -ge "$MIN_DOCKER_MAJOR" ] ||
+		fail "Docker Engine $MIN_DOCKER_MAJOR or later is required, found $docker_version"
+	docker compose version >/dev/null 2>&1 ||
+		fail "the Docker Compose v2 plugin is required (package docker-compose-plugin)"
+	getent group docker >/dev/null || fail "the docker group does not exist"
+	info "Docker $docker_version with the Compose plugin"
+}
+
+# download_verified KEY_FILE downloads the binary for this architecture into
+# $WORK and verifies its signature with KEY_FILE. Nothing is installed when
+# verification fails.
+download_verified() {
+	key_file=$1
+	arch=$(detect_arch)
+	info "Downloading the Agent for linux/$arch"
+	curl -fsSL -o "$WORK/unified-agent" "$CONTROL_PLANE_URL/agent/v1/download/linux/$arch" ||
+		fail "cannot download the Agent from $CONTROL_PLANE_URL"
+	curl -fsSL -o "$WORK/unified-agent.sig" "$CONTROL_PLANE_URL/agent/v1/download/linux/$arch.sig" ||
+		fail "cannot download the Agent signature from $CONTROL_PLANE_URL"
+	info "Verifying the Ed25519 signature"
+	if ! openssl pkeyutl -verify -pubin -inkey "$key_file" -rawin \
+		-in "$WORK/unified-agent" -sigfile "$WORK/unified-agent.sig" >/dev/null 2>&1; then
+		fail "the Agent binary's signature does not verify; nothing was installed"
+	fi
+}
+
+install_binary() {
+	if [ -f "$BIN" ]; then
+		cp -p "$BIN" "$PREVIOUS_BIN"
+	fi
+	install -o root -g root -m 0755 "$WORK/unified-agent" "$BIN.new"
+	mv -f "$BIN.new" "$BIN"
+	"$BIN" version >/dev/null || fail "the installed Agent does not run on this host"
+}
+
+create_user() {
+	if ! id -u "$AGENT_USER" >/dev/null 2>&1; then
+		nologin=$(command -v nologin || echo /usr/sbin/nologin)
+		useradd --system --user-group --no-create-home --home-dir /nonexistent --shell "$nologin" "$AGENT_USER"
+		info "Created the system user $AGENT_USER"
+	fi
+	usermod -aG docker "$AGENT_USER"
+}
+
+# start_service restarts the Agent and checks that it keeps running.
+start_service() {
+	systemctl daemon-reload
+	systemctl enable "$SERVICE" >/dev/null 2>&1
+	systemctl restart "$SERVICE"
+	sleep 3
+	systemctl is-active --quiet "$SERVICE"
+}
+
+do_install() {
+	check_requirements
+	token=${UNIFIED_TOKEN:-}
+	[ -n "$token" ] || [ -f "$STATE_DIR/agent.crt" ] ||
+		fail "UNIFIED_TOKEN is required; copy the install command from the dashboard (Servers > your server > Generate install command)"
+
+	cat <<'WARNING'
+
+  The Unified Server Agent gets root-equivalent control of this server: it
+  uses the Docker socket, which can start privileged containers and read any
+  file on the host (spec 12.6).
+
+WARNING
+
+	release_public_key >"$WORK/release.pub"
+	download_verified "$WORK/release.pub"
+
+	create_user
+	install -d -o root -g "$AGENT_USER" -m 0750 "$CONFIG_DIR"
+	install -o root -g root -m 0644 "$WORK/release.pub" "$PINNED_KEY"
+	install_binary
+	write_config
+	if [ -f "$CONFIG_DIR/policy.yaml" ]; then
+		info "Keeping the existing $CONFIG_DIR/policy.yaml"
+	else
+		write_default_policy
+	fi
+	write_unit
+	install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0700 "$STATE_DIR"
+
+	if [ -n "$token" ]; then
+		info "Registering with the Control Plane"
+		# The token is passed in the environment, not on the command line, so
+		# it does not appear in the process list.
+		export UNIFIED_TOKEN="$token"
+		force=
+		[ ! -f "$STATE_DIR/agent.crt" ] || force=--force
+		runuser -u "$AGENT_USER" -- "$BIN" register --config "$CONFIG_DIR/agent.yaml" $force ||
+			fail "registration failed; generate a new install command in the dashboard and try again"
+		unset UNIFIED_TOKEN
+	fi
+
+	info "Starting the Agent"
+	start_service || fail "the Agent did not start; see: journalctl -u $SERVICE"
+	info "The Agent is running. The server appears as Online in the dashboard."
+	info "Logs: journalctl -u $SERVICE"
+}
+
+do_upgrade() {
+	[ -x "$BIN" ] && [ -f "$STATE_DIR/agent.crt" ] || fail "the Agent is not installed; run the installer without --upgrade"
+	[ -f "$PINNED_KEY" ] || fail "$PINNED_KEY is missing; reinstall the Agent"
+	check_requirements
+
+	release_public_key >"$WORK/release.pub"
+	if ! cmp -s "$WORK/release.pub" "$PINNED_KEY"; then
+		warn "the Control Plane serves a different release key than the one pinned at installation; verifying with the pinned key"
+	fi
+	download_verified "$PINNED_KEY"
+
+	install_binary
+	write_unit
+	info "Restarting the Agent"
+	if ! start_service; then
+		warn "the new Agent did not start; restoring the previous version"
+		cp -p "$PREVIOUS_BIN" "$BIN"
+		start_service || true
+		fail "upgrade failed and was rolled back; see: journalctl -u $SERVICE"
+	fi
+	info "Upgraded to $("$BIN" version)"
+}
+
+do_rollback() {
+	[ -f "$PREVIOUS_BIN" ] || fail "no previous Agent version to roll back to"
+	# Swap the two versions, so that running --rollback again undoes it.
+	mv -f "$BIN" "$BIN.rollback"
+	mv -f "$PREVIOUS_BIN" "$BIN"
+	mv -f "$BIN.rollback" "$PREVIOUS_BIN"
+	info "Restarting the Agent"
+	start_service || fail "the Agent did not start; see: journalctl -u $SERVICE"
+	info "Rolled back to $("$BIN" version)"
+}
+
+do_uninstall() {
+	info "Stopping the Agent"
+	systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
+	rm -f "$UNIT_FILE"
+	systemctl daemon-reload
+	rm -f "$BIN" "$PREVIOUS_BIN"
+	rm -rf "$CONFIG_DIR" "$STATE_DIR"
+	if id -u "$AGENT_USER" >/dev/null 2>&1; then
+		userdel "$AGENT_USER" || warn "could not remove the user $AGENT_USER"
+	fi
+	info "The Agent is uninstalled."
+	info "Uninstalling does not revoke it: revoke the Agent in the dashboard as well."
+}
+
+main() {
+	action=install
+	for arg in "$@"; do
+		case $arg in
+		--upgrade) action=upgrade ;;
+		--rollback) action=rollback ;;
+		--uninstall) action=uninstall ;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		*) fail "unknown option $arg (see --help)" ;;
+		esac
+	done
+
+	need_root
+	WORK=$(mktemp -d)
+	trap 'rm -rf "$WORK"' EXIT
+	info "Unified Server Agent installer (release key $RELEASE_KEY_FINGERPRINT)"
+
+	case $action in
+	install) do_install ;;
+	upgrade) do_upgrade ;;
+	rollback) do_rollback ;;
+	uninstall) do_uninstall ;;
+	esac
+}
+
+main "$@"

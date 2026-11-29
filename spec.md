@@ -1,131 +1,131 @@
-# Unified Server — Technical Specification
+# Unified Server — Đặc tả kỹ thuật
 
-**Product:** Unified Server  
-**Category:** Self-hosted Multi-VPS Application Deployment Platform  
-**License:** Apache-2.0 (proposed)  
-**Status:** Technical Design / MVP Specification  
-**Revision:** v3.2 — 2026-11-25 (see Appendix A)  
-**Architecture:** Modular Monolith + Outbound VPS Agent (agentless SSH fallback in P1)  
-**Deployment Model:** Dockerfile + Docker Compose  
-**Infrastructure Scope:** Multiple independent VPS servers
+**Sản phẩm:** Unified Server  
+**Loại:** Nền tảng tự host để triển khai ứng dụng lên nhiều VPS  
+**Giấy phép:** Apache-2.0 (đề xuất)  
+**Trạng thái:** Thiết kế kỹ thuật / Đặc tả MVP  
+**Phiên bản:** v3.2 — 2026-11-25 (xem Phụ lục A)  
+**Kiến trúc:** Modular Monolith + VPS Agent kết nối outbound (chế độ SSH không cần agent ở P1)  
+**Mô hình triển khai:** Dockerfile + Docker Compose  
+**Phạm vi hạ tầng:** Nhiều VPS độc lập
 
 ---
 
-# 1. Product Overview
+# 1. Tổng quan sản phẩm
 
-## 1.1. Vision
+## 1.1. Tầm nhìn
 
-Unified Server is an open-source, self-hosted platform that enables developers to deploy and operate applications across multiple VPS servers without manually managing SSH connections, Docker commands, deployment scripts, or infrastructure configuration.
+Unified Server là nền tảng mã nguồn mở, tự host, giúp developer triển khai và vận hành ứng dụng trên nhiều VPS mà không phải tự quản lý kết nối SSH, lệnh Docker, script deploy hay cấu hình hạ tầng.
 
-The platform provides a centralized control plane for:
+Nền tảng cung cấp một control plane tập trung để:
 
-- Connecting and managing multiple VPS servers.
-- Connecting Git repositories.
-- Building Docker images from source code.
-- Deploying applications using Dockerfile or Docker Compose.
-- Managing application environments and secrets.
-- Managing domains, reverse proxies, and SSL certificates.
-- Monitoring applications, containers, and VPS resources.
-- Tracking deployment history and supporting rollback.
-- Managing users, teams, permissions, and deployment approvals.
+- Kết nối và quản lý nhiều VPS.
+- Kết nối Git repository.
+- Build Docker image từ mã nguồn.
+- Deploy ứng dụng bằng Dockerfile hoặc Docker Compose.
+- Quản lý environment và secret của ứng dụng.
+- Quản lý domain, reverse proxy và chứng chỉ SSL.
+- Giám sát ứng dụng, container và tài nguyên VPS.
+- Theo dõi lịch sử deployment và hỗ trợ rollback.
+- Quản lý người dùng, team, phân quyền và phê duyệt deployment.
 
-## 1.2. Product Principles
+## 1.2. Nguyên tắc sản phẩm
 
-1. Developer-first: application deployment is the primary workflow.
-2. Docker-native: Docker Engine and Docker Compose are the initial runtime.
-3. Multi-VPS: one Control Plane manages multiple independent VPS servers.
-4. Agent-first connectivity: an outbound-only VPS Agent is the primary mode; agentless SSH is a reduced-capability fallback (P1).
-5. Self-hosted: the complete platform can run using Docker Compose.
-6. Secure by default: no publicly exposed Docker TCP API.
-7. Simple architecture: modular monolith, not microservices.
-8. Extensible: allow additional deployment providers and runtimes in the future.
-9. Defense in depth: deployment policies are enforced by both the Control Plane and the Agent.
-10. Workloads outlive the Control Plane: running applications keep serving traffic when the Control Plane or an Agent is unavailable.
+1. Developer là trên hết: deploy ứng dụng là luồng công việc chính.
+2. Docker-native: runtime ban đầu là Docker Engine và Docker Compose.
+3. Multi-VPS: một Control Plane quản lý nhiều VPS độc lập.
+4. Ưu tiên kết nối qua Agent: VPS Agent chỉ kết nối outbound là chế độ chính; SSH không cần agent là phương án dự phòng với khả năng hạn chế (P1).
+5. Tự host: toàn bộ nền tảng chạy được bằng Docker Compose.
+6. Mặc định an toàn: không public Docker TCP API.
+7. Kiến trúc đơn giản: modular monolith, không phải microservices.
+8. Mở rộng được: cho phép thêm deployment provider và runtime trong tương lai.
+9. Phòng thủ nhiều lớp: chính sách deployment được thực thi ở cả Control Plane lẫn Agent.
+10. Workload sống lâu hơn Control Plane: ứng dụng đang chạy vẫn phục vụ traffic khi Control Plane hoặc Agent không khả dụng.
 
-## 1.3. Target Users
+## 1.3. Người dùng mục tiêu
 
-- Individual developers deploying applications to VPS.
-- Small development teams.
-- Freelancers managing multiple client environments.
-- Small companies running production applications on VPS.
-- Self-hosting enthusiasts.
+- Developer cá nhân deploy ứng dụng lên VPS.
+- Team phát triển nhỏ.
+- Freelancer quản lý môi trường của nhiều khách hàng.
+- Công ty nhỏ chạy ứng dụng production trên VPS.
+- Người đam mê self-hosting.
 
-Primary MVP persona: a small team (1–10 developers) deploying stateless web applications and workers to 2–20 VPS, some of which sit behind NAT or strict firewalls.
+Persona chính của MVP: một team nhỏ (1–10 developer) deploy web app stateless và worker lên 2–20 VPS, trong đó một số nằm sau NAT hoặc firewall chặt.
 
-## 1.4. Out of Scope for MVP
+## 1.4. Ngoài phạm vi MVP
 
-- Kubernetes orchestration.
+- Điều phối Kubernetes.
 - Docker Swarm.
-- Full cloud infrastructure provisioning.
-- Arbitrary public Docker API exposure.
-- General-purpose SSH bastion replacement.
-- Full CI/CD pipeline builder.
-- Distributed databases.
-- Multi-region high availability for the Control Plane.
-- Advanced service mesh and container networking orchestration.
-- Health-aware load balancing across VPS (use DNS records or an external load balancer).
-- Private networking between services running on different VPS.
-- Compose `build:` sections (Compose applications must reference images in the MVP).
-- Running builds on the Control Plane host.
+- Provision toàn bộ hạ tầng cloud.
+- Public Docker API tùy ý.
+- Thay thế SSH bastion đa năng.
+- Trình dựng pipeline CI/CD đầy đủ.
+- Cơ sở dữ liệu phân tán.
+- High availability đa region cho Control Plane.
+- Service mesh nâng cao và điều phối mạng container.
+- Cân bằng tải có nhận biết health giữa các VPS (dùng bản ghi DNS hoặc load balancer bên ngoài).
+- Mạng private giữa các service chạy trên các VPS khác nhau.
+- Mục `build:` trong Compose (ở MVP, ứng dụng Compose phải tham chiếu image có sẵn).
+- Chạy build trên host của Control Plane.
 
 ---
 
-# 2. Product Scope
+# 2. Phạm vi sản phẩm
 
-## 2.1. Core Modules
+## 2.1. Các module chính
 
-| Module | Responsibility | Priority |
+| Module | Trách nhiệm | Ưu tiên |
 |---|---|---|
-| Identity & Access | Users, organization roles, project-level permissions | P0 |
-| Security Baseline | Credential and secret encryption, audit log, Agent PKI with a separate certificate signer, signed Agent binaries, operation authorization | P0 |
-| VPS Inventory | Server registration and management | P0 |
-| Agent Management | Agent registration, mTLS connectivity, heartbeat, certificate renewal, revocation | P0 |
-| Project Management | Projects and applications | P0 |
-| Git Integration | GitHub repository and webhook integration | P0 |
-| Build Engine | Docker image building on builder servers | P0 |
-| Image Registry | Bundled OCI registry and external registries | P0 |
-| Deployment Engine | Dockerfile and Compose deployment | P0 |
-| Environment Management | Variables and secrets | P0 |
-| Domain & SSL | Domain routing and certificates | P0 |
-| Release Management | Release history and rollback | P0 |
-| Application Operations | Logs, restart, stop, redeploy | P0 |
-| Monitoring (live) | Current host and container metrics | P0 |
-| Teams & Fine-grained Access | Teams, environment- and server-level permissions, protected environments | P1 |
-| API Tokens | Scoped tokens for CI and automation | P1 |
-| Agentless SSH Mode | Reduced-capability fallback without the Agent | P1 |
-| Container Exec | Privileged, audited interactive access to containers | P1 |
-| Metrics History & Alerts | Aggregated metrics and basic alerts | P1 |
+| Identity & Access | Người dùng, vai trò trong organization, phân quyền theo project | P0 |
+| Security Baseline | Mã hóa credential và secret, audit log, PKI cho Agent với certificate signer riêng, binary Agent có chữ ký, phân quyền operation | P0 |
+| VPS Inventory | Đăng ký và quản lý server | P0 |
+| Agent Management | Đăng ký Agent, kết nối mTLS, heartbeat, gia hạn chứng chỉ, thu hồi | P0 |
+| Project Management | Project và ứng dụng | P0 |
+| Git Integration | Tích hợp repository và webhook GitHub | P0 |
+| Build Engine | Build Docker image trên builder server | P0 |
+| Image Registry | OCI registry đi kèm và registry bên ngoài | P0 |
+| Deployment Engine | Deploy bằng Dockerfile và Compose | P0 |
+| Environment Management | Biến môi trường và secret | P0 |
+| Domain & SSL | Định tuyến domain và chứng chỉ | P0 |
+| Release Management | Lịch sử release và rollback | P0 |
+| Application Operations | Log, restart, stop, redeploy | P0 |
+| Monitoring (live) | Metric hiện tại của host và container | P0 |
+| Teams & Fine-grained Access | Team, phân quyền theo environment và server, environment được bảo vệ | P1 |
+| API Tokens | Token có phạm vi cho CI và tự động hóa | P1 |
+| Agentless SSH Mode | Phương án dự phòng không cần Agent, khả năng hạn chế | P1 |
+| Container Exec | Truy cập tương tác vào container, có đặc quyền và được audit | P1 |
+| Metrics History & Alerts | Metric tổng hợp và cảnh báo cơ bản | P1 |
 | Notifications | Email, Discord, Slack, Telegram | P1 |
-| Control Plane Backup & Recovery | Database, master key, and CA key backup and restore | P1 |
-| Agent Self-update | Signed self-update with automatic rollback | P1 |
-| Automation | Scheduled jobs and webhooks | P2 |
-| Application Data Backup | Persistent volume backup and restore | P2 |
-| Approval Workflow | Production deployment approval | P2 |
+| Control Plane Backup & Recovery | Sao lưu và khôi phục database, master key và CA key | P1 |
+| Agent Self-update | Tự cập nhật có chữ ký với rollback tự động | P1 |
+| Automation | Job định kỳ và webhook | P2 |
+| Application Data Backup | Sao lưu và khôi phục persistent volume | P2 |
+| Approval Workflow | Phê duyệt deployment production | P2 |
 
-P0 = required for the MVP (Phases 0–3, section 16; Definition of Done, section 17).  
-P1 = required for the first production release (Phase 4).  
-P2 = later enhancements.
+P0 = bắt buộc cho MVP (Phase 0–3, mục 16; Definition of Done, mục 17).  
+P1 = bắt buộc cho bản production đầu tiên (Phase 4).  
+P2 = cải tiến về sau.
 
-This table is the single source of truth for scope. The roadmap and the Definition of Done must not contradict it.
+Bảng này là nguồn duy nhất xác định phạm vi. Roadmap và Definition of Done không được mâu thuẫn với nó.
 
-## 2.2. Non-Functional Requirements (MVP targets)
+## 2.2. Yêu cầu phi chức năng (mục tiêu MVP)
 
-| Area | Target |
+| Lĩnh vực | Mục tiêu |
 |---|---|
-| Scale | Up to 50 VPS, 100 applications, 3 concurrent builds, and 50 concurrent dashboard users per installation |
-| Control Plane footprint | API + worker + web ≤ 256 MB RAM at idle; the complete stack (including PostgreSQL, Traefik, and the bundled registry) runs on 1 vCPU / 1 GB RAM |
-| Agent footprint | ≤ 30 MB RSS and < 1% CPU at idle |
-| Agent platforms | Linux amd64 and arm64 with systemd; Ubuntu 22.04/24.04 and Debian 12 supported; RHEL-compatible 9 best effort; no OpenRC/Alpine in the MVP |
-| Runtime | Docker Engine 24+ with the Docker Compose v2 plugin |
-| Availability | Single Control Plane instance; running applications keep serving traffic while the Control Plane or an Agent is down |
-| Retention defaults | Deployment logs 30 days; audit events 1 year; metrics live-only in the MVP (1-minute aggregates for 30 days in P1) |
-| Browsers | Latest two versions of Chrome, Firefox, Safari, and Edge |
+| Quy mô | Tối đa 50 VPS, 100 ứng dụng, 3 build đồng thời và 50 người dùng dashboard đồng thời trên mỗi bản cài đặt |
+| Tài nguyên Control Plane | API + worker + web ≤ 256 MB RAM khi rảnh; toàn bộ stack (gồm PostgreSQL, Traefik và registry đi kèm) chạy được trên 1 vCPU / 1 GB RAM |
+| Tài nguyên Agent | ≤ 30 MB RSS và < 1% CPU khi rảnh |
+| Nền tảng Agent | Linux amd64 và arm64 có systemd; hỗ trợ Ubuntu 22.04/24.04 và Debian 12; RHEL-compatible 9 ở mức cố gắng; không hỗ trợ OpenRC/Alpine trong MVP |
+| Runtime | Docker Engine 24+ với plugin Docker Compose v2 |
+| Tính sẵn sàng | Một instance Control Plane duy nhất; ứng dụng đang chạy vẫn phục vụ traffic khi Control Plane hoặc Agent ngừng hoạt động |
+| Thời gian lưu mặc định | Log deployment 30 ngày; audit event 1 năm; metric chỉ live trong MVP (tổng hợp theo phút trong 30 ngày ở P1) |
+| Trình duyệt | Hai phiên bản mới nhất của Chrome, Firefox, Safari và Edge |
 
 ---
 
-# 3. System Architecture
+# 3. Kiến trúc hệ thống
 
-## 3.1. High-Level Architecture
+## 3.1. Kiến trúc tổng thể
 
 ```text
                          USERS
@@ -164,85 +164,85 @@ This table is the single source of truth for scope. The roadmap and the Definiti
        Apps A     Apps B      Apps C
 ```
 
-Arrows show the direction of control. Agents open the connection themselves (outbound from the VPS); the Control Plane never connects into an Agent VPS.
+Mũi tên thể hiện hướng điều khiển. Agent tự mở kết nối (outbound từ VPS); Control Plane không bao giờ kết nối vào VPS có Agent.
 
-## 3.2. Architectural Components
+## 3.2. Các thành phần kiến trúc
 
 ### Control Plane
 
-Responsibilities:
+Trách nhiệm:
 
-- Authentication and authorization.
-- VPS and Agent inventory.
-- Project and application management.
-- Git repository integration.
-- Build and deployment orchestration.
-- Environment and secret management.
-- Deployment state management.
-- WebSocket event distribution.
-- Audit logging.
-- Job scheduling and retry management.
-- Agent Gateway: the dedicated mTLS listener for Agents (7.1).
-- Operation authorization: every operation sent to an Agent passes the checks in section 12.11.
+- Xác thực và phân quyền.
+- Inventory VPS và Agent.
+- Quản lý project và ứng dụng.
+- Tích hợp Git repository.
+- Điều phối build và deployment.
+- Quản lý environment và secret.
+- Quản lý trạng thái deployment.
+- Phân phối event qua WebSocket.
+- Ghi audit log.
+- Lập lịch job và quản lý retry.
+- Agent Gateway: listener mTLS riêng dành cho Agent (7.1).
+- Phân quyền operation: mọi operation gửi tới Agent đều phải qua các bước kiểm tra ở mục 12.11.
 
-The Control Plane must not directly execute arbitrary Docker commands from browser requests.
+Control Plane không được thực thi trực tiếp lệnh Docker tùy ý từ request của trình duyệt.
 
 ### Certificate Signer
 
-A small separate process (`unified-signer`, built from the same codebase) that holds the Agent CA private key. The API and the database never have the key.
+Một tiến trình nhỏ, tách riêng (`unified-signer`, build từ cùng codebase), giữ private key của Agent CA. API và database không bao giờ có key này.
 
-- The API asks the signer to sign a CSR only after it has validated a registration token or the Agent's current certificate.
-- The signer only issues client-authentication leaf certificates (30 days, subject bound to the server ID). It cannot issue CA certificates or server certificates.
-- The signer rate-limits issuance and logs every certificate it signs.
-- The API reaches the signer over a local channel that is not exposed outside the Control Plane host (a Unix socket on a shared volume).
+- API chỉ yêu cầu signer ký CSR sau khi đã xác thực registration token hoặc chứng chỉ hiện tại của Agent.
+- Signer chỉ cấp chứng chỉ leaf dùng cho xác thực client (30 ngày, subject gắn với server ID). Signer không thể cấp chứng chỉ CA hay chứng chỉ server.
+- Signer giới hạn tốc độ cấp và ghi log mọi chứng chỉ đã ký.
+- API kết nối tới signer qua kênh cục bộ không lộ ra ngoài host Control Plane (một Unix socket trên volume dùng chung).
 
-A compromised API can therefore request certificates only for existing servers, at a limited rate and with a log entry for each, but cannot steal the CA key.
+Vì vậy, nếu API bị chiếm quyền, kẻ tấn công chỉ có thể xin chứng chỉ cho các server đã tồn tại, với tốc độ giới hạn và có log cho từng lần, chứ không thể lấy cắp CA key.
 
 ### VPS Agent
 
-A single static Go binary (linux/amd64, linux/arm64) installed natively on each managed VPS and supervised by systemd (section 15.3).
+Một binary Go tĩnh duy nhất (linux/amd64, linux/arm64), cài trực tiếp trên mỗi VPS được quản lý và được systemd giám sát (mục 15.3).
 
-Responsibilities:
+Trách nhiệm:
 
-- Register with the Control Plane.
-- Maintain outbound secure connectivity.
-- Report host metrics and health.
-- Communicate with Docker Engine through its local Unix socket.
-- Execute authorized deployment operations.
-- Stream container logs and runtime events.
-- Perform Dockerfile builds using BuildKit on servers enabled as builders.
-- Execute Compose deployments.
-- Enforce the local deployment policy independently of the Control Plane.
-- Manage Traefik dynamic configuration through the file provider.
-- Pull images with per-operation registry credentials without writing them to disk.
-- Report operation status and errors.
+- Đăng ký với Control Plane.
+- Duy trì kết nối outbound an toàn.
+- Báo cáo metric và tình trạng của host.
+- Giao tiếp với Docker Engine qua Unix socket cục bộ.
+- Thực thi các operation deployment đã được phân quyền.
+- Stream log container và event runtime.
+- Build Dockerfile bằng BuildKit trên các server được bật vai trò builder.
+- Thực thi deployment Compose.
+- Thực thi chính sách deployment cục bộ, độc lập với Control Plane.
+- Quản lý cấu hình động của Traefik qua file provider.
+- Pull image bằng credential registry cấp riêng cho từng operation mà không ghi xuống đĩa.
+- Báo cáo trạng thái và lỗi của operation.
 
 ### Agentless SSH Adapter (P1)
 
-Provides a fallback connection method for servers without the Agent. Not part of the MVP.
+Cung cấp phương thức kết nối dự phòng cho server không có Agent. Không thuộc MVP.
 
-Responsibilities:
+Trách nhiệm:
 
-- Establish SSH connections and validate host keys (trust on first use with fingerprint confirmation by an administrator; block on mismatch).
-- Reach the Docker Engine API by running `docker system dial-stdio` over an SSH session, so that the same Engine API code paths are used as in Agent mode.
-- Run `docker compose` over SSH for Compose deployments; sync Compose files and generated configuration to `/opt/unified-server/apps/` over SFTP.
-- Retrieve basic server information.
-- Retrieve logs and container status through polling.
+- Thiết lập kết nối SSH và xác thực host key (tin tưởng ở lần đầu, kèm administrator xác nhận fingerprint; chặn khi không khớp).
+- Truy cập Docker Engine API bằng cách chạy `docker system dial-stdio` trên một phiên SSH, để dùng chung code path Engine API với chế độ Agent.
+- Chạy `docker compose` qua SSH cho deployment Compose; đồng bộ file Compose và cấu hình sinh ra tới `/opt/unified-server/apps/` qua SFTP.
+- Lấy thông tin cơ bản của server.
+- Lấy log và trạng thái container bằng polling.
 
-Agentless mode has reduced capabilities and lower security assurance than Agent mode:
+Chế độ agentless có khả năng hạn chế hơn và mức bảo đảm an ninh thấp hơn chế độ Agent:
 
-- The deployment user must be able to use the Docker daemon, which is root-equivalent. Restricted sudo rules do not reduce this.
-- There is no local policy enforcement; policies are enforced by the Control Plane only.
-- The VPS must accept inbound SSH from the Control Plane.
-- Realtime telemetry and event streaming are limited.
+- User deployment phải dùng được Docker daemon, tức là tương đương root. Quy tắc sudo hạn chế không làm giảm điều này.
+- Không có thực thi chính sách cục bộ; chính sách chỉ được Control Plane thực thi.
+- VPS phải chấp nhận SSH inbound từ Control Plane.
+- Telemetry realtime và stream event bị hạn chế.
 
-It must never expose unrestricted SSH credentials or a generic command execution endpoint to frontend clients.
+Adapter không bao giờ được để lộ credential SSH không giới hạn hay một endpoint thực thi lệnh chung chung cho client frontend.
 
-## 3.3. Connectivity Models
+## 3.3. Các mô hình kết nối
 
-### Agent Mode
+### Chế độ Agent
 
-Preferred mode.
+Chế độ được ưu tiên.
 
 ```text
 Control Plane
@@ -259,16 +259,16 @@ Docker Engine Unix Socket
 Containers
 ```
 
-Network requirements:
+Yêu cầu mạng:
 
-- VPS can establish outbound connections to the Control Plane.
-- No inbound public Agent port is required.
-- Agent uses a unique certificate and identity.
-- Agent only accepts authorized operations.
-- The Agent connects to a dedicated Agent endpoint (section 7.1) where the Control Plane terminates mTLS itself; the reverse proxy in front of the Control Plane passes this TLS traffic through without terminating it.
-- The Agent opens no listening port on the VPS.
+- VPS mở được kết nối outbound tới Control Plane.
+- Không cần port Agent public inbound.
+- Agent dùng chứng chỉ và danh tính riêng.
+- Agent chỉ chấp nhận operation đã được phân quyền.
+- Agent kết nối tới endpoint dành riêng cho Agent (mục 7.1), nơi Control Plane tự terminate mTLS; reverse proxy phía trước Control Plane chuyển tiếp nguyên traffic TLS này mà không terminate.
+- Agent không mở port lắng nghe nào trên VPS.
 
-### Agentless Mode (P1)
+### Chế độ Agentless (P1)
 
 ```text
 Control Plane
@@ -284,18 +284,18 @@ Docker CLI / Compose
 Containers
 ```
 
-Requirements:
+Yêu cầu:
 
-- SSH port reachable from the Control Plane.
-- Dedicated deployment user (not root) in the `docker` group. This is root-equivalent; see section 3.2.
-- SSH host key validation.
-- No public Docker TCP port.
+- Port SSH truy cập được từ Control Plane.
+- User deployment riêng (không phải root) thuộc nhóm `docker`. User này tương đương root; xem mục 3.2.
+- Xác thực SSH host key.
+- Không có port Docker TCP public.
 
-Agentless mode supports basic deployment and operations, but realtime telemetry and event streaming are limited.
+Chế độ agentless hỗ trợ deployment và vận hành cơ bản, nhưng telemetry realtime và stream event bị hạn chế.
 
-## 3.4. Recommended Technology Stack
+## 3.4. Technology stack đề xuất
 
-| Layer | Technology |
+| Lớp | Công nghệ |
 |---|---|
 | Frontend | React + TypeScript + Vite |
 | UI Components | Tailwind CSS + shadcn/ui |
@@ -303,11 +303,11 @@ Agentless mode supports basic deployment and operations, but realtime telemetry 
 | Routing | React Router |
 | Forms | React Hook Form + Zod |
 | Backend | Go |
-| HTTP Framework | Echo (handlers return errors, which keeps the error envelope consistent) |
+| HTTP Framework | Echo (handler trả về error, giúp error envelope nhất quán) |
 | Database | PostgreSQL |
-| Database Access | sqlc + pgx (explicit SQL matching section 5) |
+| Database Access | sqlc + pgx (SQL tường minh, khớp với mục 5) |
 | Migrations | golang-migrate |
-| Background Jobs | River (PostgreSQL-backed job queue) |
+| Background Jobs | River (job queue dựa trên PostgreSQL) |
 | Agent | Go |
 | Runtime | Docker Engine API |
 | Build | Docker BuildKit |
@@ -316,18 +316,18 @@ Agentless mode supports basic deployment and operations, but realtime telemetry 
 | SSH (P1) | golang.org/x/crypto/ssh |
 | Reverse Proxy | Traefik (file provider) |
 | TLS | ACME |
-| Image Registry | CNCF Distribution (bundled, optional) |
+| Image Registry | CNCF Distribution (đi kèm, tùy chọn) |
 | Deployment | Docker Compose |
 
-Do not introduce Kafka, NATS, Redis, or Kubernetes in the initial MVP.
+Không đưa Kafka, NATS, Redis hay Kubernetes vào MVP ban đầu.
 
-Use River for PostgreSQL-backed jobs, retries, and scheduling instead of building a custom queue.
+Dùng River cho job, retry và lập lịch dựa trên PostgreSQL thay vì tự viết queue.
 
 ---
 
-# 4. Domain Model
+# 4. Mô hình miền (Domain Model)
 
-## 4.1. Domain Relationships
+## 4.1. Quan hệ giữa các thực thể
 
 ```text
 Organization
@@ -365,13 +365,13 @@ Organization
                           +-- Docker Resources
 ```
 
-## 4.2. Main Entities
+## 4.2. Các thực thể chính
 
 ### Organization
 
-Represents a workspace.
+Đại diện cho một workspace.
 
-Fields:
+Các trường:
 
 - id
 - name
@@ -379,13 +379,13 @@ Fields:
 - created_at
 - updated_at
 
-MVP can support one default organization while retaining organization-level ownership in the data model.
+MVP có thể chỉ hỗ trợ một organization mặc định nhưng vẫn giữ quyền sở hữu theo organization trong mô hình dữ liệu.
 
 ### User
 
-Represents an authenticated user.
+Đại diện cho một người dùng đã xác thực.
 
-Fields:
+Các trường:
 
 - id
 - email
@@ -397,9 +397,9 @@ Fields:
 
 ### Team
 
-Represents a group of users.
+Đại diện cho một nhóm người dùng.
 
-Fields:
+Các trường:
 
 - id
 - organization_id
@@ -408,9 +408,9 @@ Fields:
 
 ### VPS
 
-Represents an infrastructure server.
+Đại diện cho một server hạ tầng.
 
-Fields:
+Các trường:
 
 - id
 - organization_id
@@ -427,16 +427,16 @@ Fields:
 - created_at
 - updated_at
 
-Connection modes:
+Các chế độ kết nối:
 
 - AGENT
 - SSH (P1)
 
 ### Agent
 
-Represents the software running on a VPS.
+Đại diện cho phần mềm chạy trên một VPS.
 
-Fields:
+Các trường:
 
 - id
 - server_id
@@ -450,9 +450,9 @@ Fields:
 
 ### Project
 
-Represents a logical application grouping.
+Đại diện cho một nhóm ứng dụng theo logic.
 
-Fields:
+Các trường:
 
 - id
 - organization_id
@@ -462,9 +462,9 @@ Fields:
 
 ### Application
 
-Represents a deployable application.
+Đại diện cho một ứng dụng có thể deploy.
 
-Fields:
+Các trường:
 
 - id
 - project_id
@@ -475,28 +475,28 @@ Fields:
 - repository_id
 - created_at
 
-Source types:
+Các loại nguồn (source type):
 
 - GIT
 - IMAGE
 - COMPOSE_FILE
 
-Deployment types:
+Các loại deployment:
 
 - DOCKERFILE
 - DOCKER_COMPOSE
 
 ### Environment
 
-Represents an application environment.
+Đại diện cho một môi trường của ứng dụng.
 
-Examples:
+Ví dụ:
 
 - Development
 - Staging
 - Production
 
-Fields:
+Các trường:
 
 - id
 - application_id
@@ -511,9 +511,9 @@ Fields:
 
 ### Deployment Target
 
-Defines where an application runs.
+Xác định nơi ứng dụng chạy.
 
-Fields:
+Các trường:
 
 - id
 - environment_id
@@ -521,13 +521,13 @@ Fields:
 - deployment_order
 - enabled
 
-A deployment can target one VPS or multiple VPS servers (MVP restrictions in section 8.8).
+Một deployment có thể nhắm tới một hoặc nhiều VPS (giới hạn của MVP ở mục 8.8).
 
 ### Build
 
-Represents a Docker image build operation.
+Đại diện cho một lần build Docker image.
 
-Fields:
+Các trường:
 
 - id
 - application_id
@@ -545,9 +545,9 @@ Fields:
 
 ### Deployment
 
-Represents an attempt to deploy an application.
+Đại diện cho một lần thử deploy ứng dụng.
 
-Fields:
+Các trường:
 
 - id
 - application_id
@@ -565,26 +565,26 @@ Fields:
 
 ### Release
 
-Represents an immutable deployable version.
+Đại diện cho một phiên bản bất biến (immutable) có thể deploy.
 
-Fields:
+Các trường:
 
 - id
 - application_id
 - version
-- images (one immutable digest per service; see release_images)
+- images (mỗi service một digest bất biến; xem release_images)
 - compose_snapshot
 - config_snapshot
 - source_commit
 - created_at
 
-A release must reference immutable image digests, not mutable tags alone.
+Release phải tham chiếu image digest bất biến, không chỉ dùng tag có thể thay đổi.
 
 ### Runtime Service
 
-Represents an application component running on a VPS.
+Đại diện cho một thành phần của ứng dụng đang chạy trên VPS.
 
-Examples:
+Ví dụ:
 
 - API
 - Worker
@@ -592,7 +592,7 @@ Examples:
 - Redis
 - PostgreSQL
 
-Fields:
+Các trường:
 
 - id
 - application_id
@@ -606,7 +606,7 @@ Fields:
 
 ### Domain
 
-Fields:
+Các trường:
 
 - id
 - application_id
@@ -620,7 +620,7 @@ Fields:
 
 ### Environment Variable
 
-Fields:
+Các trường:
 
 - id
 - environment_id
@@ -634,7 +634,7 @@ Fields:
 
 ### Audit Event
 
-Fields:
+Các trường:
 
 - id
 - organization_id
@@ -648,11 +648,11 @@ Fields:
 
 ---
 
-# 5. Database Schema
+# 5. Lược đồ cơ sở dữ liệu
 
-Use PostgreSQL with UUID primary keys.
+Dùng PostgreSQL với khóa chính UUID.
 
-All organization-owned records must have organization ownership enforced through application-level authorization: every query on organization-owned data is scoped by `organization_id`, directly or through its parent project. PostgreSQL Row-Level Security is not used in the MVP and may be evaluated later.
+Mọi bản ghi thuộc về organization phải được bảo đảm quyền sở hữu bằng phân quyền ở tầng ứng dụng: mọi truy vấn trên dữ liệu thuộc organization đều được giới hạn theo `organization_id`, trực tiếp hoặc thông qua project cha. MVP không dùng Row-Level Security của PostgreSQL; có thể cân nhắc sau.
 
 ## 5.1. Identity & Organization
 
@@ -733,7 +733,7 @@ CREATE TABLE api_tokens (
 );
 ```
 
-`organization_members.role` holds the organization-wide role. `role_bindings` grants a role on an individual resource. The effective permission is the highest role from either source.
+`organization_members.role` lưu vai trò trên toàn organization. `role_bindings` cấp vai trò trên từng resource riêng lẻ. Quyền thực tế là vai trò cao nhất từ hai nguồn này.
 
 ## 5.2. VPS & Agent
 
@@ -789,12 +789,12 @@ CREATE TABLE server_credentials (
 );
 ```
 
-Credential types:
+Các loại credential:
 
 - SSH_PRIVATE_KEY
 - SSH_PASSWORD
 
-Do not store plaintext credentials.
+Không lưu credential ở dạng plaintext.
 
 ## 5.3. Projects & Applications
 
@@ -891,7 +891,7 @@ CREATE TABLE environment_variables (
 );
 ```
 
-Never expose encrypted secrets through ordinary list APIs.
+Không bao giờ trả secret đã mã hóa qua các API liệt kê thông thường.
 
 ## 5.5. Builds, Releases & Deployments
 
@@ -983,7 +983,7 @@ CREATE TABLE deployment_logs (
 );
 ```
 
-Deployment logs should have retention policies. High-volume build output should eventually be stored in object storage rather than retained indefinitely in PostgreSQL.
+Log deployment nên có chính sách thời gian lưu. Output build khối lượng lớn về lâu dài nên lưu ở object storage thay vì giữ vô thời hạn trong PostgreSQL.
 
 ## 5.6. Runtime & Domains
 
@@ -1034,7 +1034,7 @@ CREATE TABLE audit_events (
 );
 ```
 
-Additional indexes:
+Các index bổ sung:
 
 - deployments(application_id, created_at DESC)
 - builds(application_id, created_at DESC)
@@ -1044,19 +1044,19 @@ Additional indexes:
 - role_bindings(subject_type, subject_id)
 - audit_events(organization_id, created_at DESC)
 
-Use database migrations from the beginning.
+Dùng database migration ngay từ đầu.
 
 ---
 
-# 6. API Specification
+# 6. Đặc tả API
 
 Base path:
 
 `/api/v1`
 
-All authenticated API requests use a session cookie or short-lived access token.
+Mọi request API đã xác thực dùng session cookie hoặc access token ngắn hạn.
 
-Use consistent response structures:
+Dùng cấu trúc response nhất quán:
 
 ```json
 {
@@ -1065,7 +1065,7 @@ Use consistent response structures:
 }
 ```
 
-Errors:
+Lỗi:
 
 ```json
 {
@@ -1077,113 +1077,113 @@ Errors:
 }
 ```
 
-Use pagination for collection endpoints.
+Dùng phân trang cho các endpoint trả về danh sách.
 
-## 6.1. Authentication
+## 6.1. Xác thực
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| POST | /setup | Create the first administrator (only while no users exist) |
-| POST | /auth/login | Login |
-| POST | /auth/logout | Logout |
-| POST | /auth/refresh | Refresh session |
-| GET | /auth/me | Current user |
-| POST | /auth/password/change | Change password |
-| GET | /auth/sessions | List own sessions |
-| DELETE | /auth/sessions/:id | Revoke a session |
+| POST | /setup | Tạo administrator đầu tiên (chỉ khi chưa có user nào) |
+| POST | /auth/login | Đăng nhập |
+| POST | /auth/logout | Đăng xuất |
+| POST | /auth/refresh | Làm mới session |
+| GET | /auth/me | User hiện tại |
+| POST | /auth/password/change | Đổi mật khẩu |
+| GET | /auth/sessions | Liệt kê session của chính mình |
+| DELETE | /auth/sessions/:id | Thu hồi một session |
 
 ## 6.2. Servers
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /servers | List VPS |
-| POST | /servers | Register VPS |
-| GET | /servers/:id | VPS details |
-| PATCH | /servers/:id | Update VPS |
-| DELETE | /servers/:id | Remove VPS |
-| POST | /servers/:id/test-connection | Test connectivity |
-| POST | /servers/:id/install-agent | Generate one-time registration token and installation command |
-| POST | /servers/:id/trust-host-key | Confirm SSH host key fingerprint (P1) |
-| POST | /servers/:id/reconnect | Reconnect |
-| GET | /servers/:id/metrics | Host metrics |
-| GET | /servers/:id/runtime | Docker runtime info |
+| GET | /servers | Liệt kê VPS |
+| POST | /servers | Đăng ký VPS |
+| GET | /servers/:id | Chi tiết VPS |
+| PATCH | /servers/:id | Cập nhật VPS |
+| DELETE | /servers/:id | Xóa VPS |
+| POST | /servers/:id/test-connection | Kiểm tra kết nối |
+| POST | /servers/:id/install-agent | Tạo registration token dùng một lần và lệnh cài đặt |
+| POST | /servers/:id/trust-host-key | Xác nhận fingerprint SSH host key (P1) |
+| POST | /servers/:id/reconnect | Kết nối lại |
+| GET | /servers/:id/metrics | Metric của host |
+| GET | /servers/:id/runtime | Thông tin Docker runtime |
 
 ## 6.3. Agents
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /agents | List agents |
-| GET | /agents/:id | Agent details |
-| POST | /agents/:id/revoke | Revoke agent |
-| POST | /agents/:id/rotate-certificate | Rotate certificate |
-| GET | /agents/:id/events | Agent events |
+| GET | /agents | Liệt kê agent |
+| GET | /agents/:id | Chi tiết agent |
+| POST | /agents/:id/revoke | Thu hồi agent |
+| POST | /agents/:id/rotate-certificate | Xoay vòng chứng chỉ |
+| GET | /agents/:id/events | Event của agent |
 
 ## 6.4. Projects & Applications
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /projects | List projects |
-| POST | /projects | Create project |
-| GET | /projects/:id | Project details |
-| PATCH | /projects/:id | Update project |
-| DELETE | /projects/:id | Delete project |
-| POST | /projects/:id/applications | Create application |
-| GET | /applications/:id | Application details |
-| PATCH | /applications/:id | Update application |
-| DELETE | /applications/:id | Delete application |
+| GET | /projects | Liệt kê project |
+| POST | /projects | Tạo project |
+| GET | /projects/:id | Chi tiết project |
+| PATCH | /projects/:id | Cập nhật project |
+| DELETE | /projects/:id | Xóa project |
+| POST | /projects/:id/applications | Tạo ứng dụng |
+| GET | /applications/:id | Chi tiết ứng dụng |
+| PATCH | /applications/:id | Cập nhật ứng dụng |
+| DELETE | /applications/:id | Xóa ứng dụng |
 
 ## 6.5. Git Repositories
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| POST | /repositories | Connect repository |
-| GET | /repositories | List repositories |
-| POST | /repositories/:id/test | Test access |
-| POST | /repositories/:id/webhook | Configure webhook |
-| POST | /webhooks/git/:provider | Receive Git webhook |
+| POST | /repositories | Kết nối repository |
+| GET | /repositories | Liệt kê repository |
+| POST | /repositories/:id/test | Kiểm tra quyền truy cập |
+| POST | /repositories/:id/webhook | Cấu hình webhook |
+| POST | /webhooks/git/:provider | Nhận Git webhook |
 
-Webhook handlers must validate signatures, prevent replay, and enqueue work rather than building synchronously.
+Handler webhook phải xác thực chữ ký, chống replay và đưa công việc vào queue thay vì build đồng bộ.
 
 ## 6.6. Environments
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /applications/:id/environments | List environments |
-| POST | /applications/:id/environments | Create environment |
-| PATCH | /environments/:id | Update environment |
-| DELETE | /environments/:id | Delete environment |
-| GET | /environments/:id/variables | List variables |
-| PUT | /environments/:id/variables | Upsert variables |
-| DELETE | /environments/:id/variables/:key | Remove variable |
-| POST | /environments/:id/targets | Add deployment target |
-| DELETE | /environments/:id/targets/:targetId | Remove target |
+| GET | /applications/:id/environments | Liệt kê environment |
+| POST | /applications/:id/environments | Tạo environment |
+| PATCH | /environments/:id | Cập nhật environment |
+| DELETE | /environments/:id | Xóa environment |
+| GET | /environments/:id/variables | Liệt kê biến |
+| PUT | /environments/:id/variables | Upsert biến |
+| DELETE | /environments/:id/variables/:key | Xóa biến |
+| POST | /environments/:id/targets | Thêm deployment target |
+| DELETE | /environments/:id/targets/:targetId | Xóa target |
 
-Secret values must be masked in GET responses.
+Giá trị secret phải được che (mask) trong response GET.
 
 ## 6.7. Builds
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| POST | /applications/:id/builds | Start build |
-| GET | /builds/:id | Build details |
-| GET | /builds/:id/logs | Build logs |
-| POST | /builds/:id/cancel | Cancel build |
+| POST | /applications/:id/builds | Bắt đầu build |
+| GET | /builds/:id | Chi tiết build |
+| GET | /builds/:id/logs | Log build |
+| POST | /builds/:id/cancel | Hủy build |
 
 ## 6.8. Deployments
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| POST | /environments/:id/deployments | Create deployment |
-| GET | /deployments | List deployments |
-| GET | /deployments/:id | Deployment details |
-| GET | /deployments/:id/logs | Deployment logs |
-| POST | /deployments/:id/cancel | Cancel deployment |
+| POST | /environments/:id/deployments | Tạo deployment |
+| GET | /deployments | Liệt kê deployment |
+| GET | /deployments/:id | Chi tiết deployment |
+| GET | /deployments/:id/logs | Log deployment |
+| POST | /deployments/:id/cancel | Hủy deployment |
 | POST | /deployments/:id/rollback | Rollback |
-| POST | /deployments/:id/retry | Retry failed deployment |
+| POST | /deployments/:id/retry | Thử lại deployment thất bại |
 
-Deployment creation request:
+Request tạo deployment:
 
-Build settings, deployment type, and targets come from the application and environment configuration. The request only selects what to deploy, and has the same shape for Dockerfile and Compose applications:
+Cấu hình build, loại deployment và target lấy từ cấu hình của application và environment. Request chỉ chọn cái cần deploy, và có cùng dạng cho cả ứng dụng Dockerfile lẫn Compose:
 
 ```json
 {
@@ -1196,35 +1196,35 @@ Build settings, deployment type, and targets come from the application and envir
 }
 ```
 
-- `source` builds and deploys a new release from Git.
-- `release_id` redeploys an existing release without building. It is mutually exclusive with `source`.
-- `strategy` optionally overrides the environment's `default_strategy`, limited to strategies valid for the application type.
+- `source` build và deploy một release mới từ Git.
+- `release_id` deploy lại một release có sẵn mà không build. Không dùng đồng thời với `source`.
+- `strategy` tùy chọn ghi đè `default_strategy` của environment, chỉ trong các strategy hợp lệ với loại ứng dụng.
 
-Validate configuration and permissions before creating jobs.
+Kiểm tra cấu hình và quyền trước khi tạo job.
 
-## 6.9. Runtime Operations
+## 6.9. Thao tác runtime
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /applications/:id/services | List services |
-| GET | /services/:id | Service details |
-| GET | /services/:id/logs | Container logs |
-| GET | /services/:id/stats | Container stats |
+| GET | /applications/:id/services | Liệt kê service |
+| GET | /services/:id | Chi tiết service |
+| GET | /services/:id/logs | Log container |
+| GET | /services/:id/stats | Thống kê container |
 | POST | /services/:id/restart | Restart service |
-| POST | /services/:id/stop | Stop service |
-| POST | /services/:id/start | Start service |
-| POST | /services/:id/redeploy | Redeploy |
-| GET | /services/:id/events | Runtime events |
+| POST | /services/:id/stop | Dừng service |
+| POST | /services/:id/start | Khởi động service |
+| POST | /services/:id/redeploy | Deploy lại |
+| GET | /services/:id/events | Event runtime |
 
-Container exec is not part of the MVP. When added (P1), it is disabled by default and enabled per environment by an Owner; it is a separately granted, audited permission and only ever opens a shell inside an application container, never on the host. Do not expose an unrestricted Docker API proxy.
+Container exec không thuộc MVP. Khi được thêm (P1), tính năng này mặc định tắt và do Owner bật cho từng environment; đây là quyền được cấp riêng, có audit, và chỉ mở shell bên trong container ứng dụng, không bao giờ trên host. Không public một proxy Docker API không giới hạn.
 
 ## 6.10. Realtime API
 
-WebSocket endpoint:
+Endpoint WebSocket:
 
 `/api/v1/ws`
 
-Supported event types:
+Các loại event được hỗ trợ:
 
 - deployment.status
 - deployment.log
@@ -1236,102 +1236,102 @@ Supported event types:
 - container.status
 - container.log
 
-Clients must subscribe only to resources they are authorized to access.
+Client chỉ được subscribe các resource mà họ có quyền truy cập.
 
-- The handshake validates the `Origin` header and the session (protection against cross-site WebSocket hijacking).
-- Subscriptions are re-authorized when permissions change.
-- Connections are closed when their session is revoked.
+- Handshake kiểm tra header `Origin` và session (chống cross-site WebSocket hijacking).
+- Subscription được phân quyền lại khi quyền thay đổi.
+- Kết nối bị đóng khi session của nó bị thu hồi.
 
 ## 6.11. Domains
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /environments/:id/domains | List domains |
-| POST | /environments/:id/domains | Add domain |
-| DELETE | /domains/:id | Remove domain |
-| POST | /domains/:id/verify | Check DNS and certificate status |
+| GET | /environments/:id/domains | Liệt kê domain |
+| POST | /environments/:id/domains | Thêm domain |
+| DELETE | /domains/:id | Xóa domain |
+| POST | /domains/:id/verify | Kiểm tra DNS và trạng thái chứng chỉ |
 
 ## 6.12. Registries
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /registries | List registries |
-| POST | /registries | Add registry |
-| PATCH | /registries/:id | Update registry |
-| DELETE | /registries/:id | Remove registry |
-| POST | /registries/:id/test | Test credentials |
+| GET | /registries | Liệt kê registry |
+| POST | /registries | Thêm registry |
+| PATCH | /registries/:id | Cập nhật registry |
+| DELETE | /registries/:id | Xóa registry |
+| POST | /registries/:id/test | Kiểm tra credential |
 
-## 6.13. Members & Access
+## 6.13. Thành viên & quyền truy cập
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /members | List organization members |
-| POST | /invitations | Invite user |
-| PATCH | /members/:userId | Change organization role |
-| DELETE | /members/:userId | Remove member |
-| GET | /role-bindings | List resource-level role bindings |
-| POST | /role-bindings | Grant a role on a resource |
-| DELETE | /role-bindings/:id | Revoke a role binding |
+| GET | /members | Liệt kê thành viên organization |
+| POST | /invitations | Mời user |
+| PATCH | /members/:userId | Đổi vai trò trong organization |
+| DELETE | /members/:userId | Xóa thành viên |
+| GET | /role-bindings | Liệt kê role binding theo resource |
+| POST | /role-bindings | Cấp vai trò trên một resource |
+| DELETE | /role-bindings/:id | Thu hồi role binding |
 
 ## 6.14. Audit
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /audit-events | Query audit events by actor, resource, action, and time range |
+| GET | /audit-events | Truy vấn audit event theo người thực hiện, resource, action và khoảng thời gian |
 
 ## 6.15. API Tokens (P1)
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /api-tokens | List tokens |
-| POST | /api-tokens | Create a scoped token (value shown once) |
-| DELETE | /api-tokens/:id | Revoke token |
+| GET | /api-tokens | Liệt kê token |
+| POST | /api-tokens | Tạo token có phạm vi (giá trị chỉ hiển thị một lần) |
+| DELETE | /api-tokens/:id | Thu hồi token |
 
-API tokens authenticate with `Authorization: Bearer <token>`. The minimal scope for CI is `deployments:create` on specific environments.
+API token xác thực bằng `Authorization: Bearer <token>`. Phạm vi tối thiểu cho CI là `deployments:create` trên các environment cụ thể.
 
-## 6.16. Agent Endpoints
+## 6.16. Endpoint dành cho Agent
 
-Served on the dedicated Agent listener (section 7.1), not under `/api/v1`. The listener verifies client certificates when they are presented; every endpoint except `register` requires one.
+Phục vụ trên listener Agent riêng (mục 7.1), không nằm dưới `/api/v1`. Listener xác minh chứng chỉ client khi được gửi lên; mọi endpoint trừ `register` đều bắt buộc có chứng chỉ.
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| POST | /agent/v1/register | Exchange a one-time token and CSR for a certificate (no client certificate yet) |
-| POST | /agent/v1/renew | Renew the certificate (mTLS) |
-| GET | /agent/v1/connect | Persistent WebSocket connection (mTLS) |
+| POST | /agent/v1/register | Đổi token dùng một lần và CSR lấy chứng chỉ (chưa có chứng chỉ client) |
+| POST | /agent/v1/renew | Gia hạn chứng chỉ (mTLS) |
+| GET | /agent/v1/connect | Kết nối WebSocket lâu dài (mTLS) |
 
-Installation files are public, contain no secrets, and are served on the main HTTPS endpoint (section 15.3):
+File cài đặt là public, không chứa secret và được phục vụ trên endpoint HTTPS chính (mục 15.3):
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Mục đích |
 |---|---|---|
-| GET | /agent/v1/install.sh | Install script |
-| GET | /agent/v1/download/linux/:arch | Agent binary for `amd64` or `arm64` |
-| GET | /agent/v1/download/linux/:arch.sig | Ed25519 signature of the binary, made by the release pipeline |
+| GET | /agent/v1/install.sh | Script cài đặt |
+| GET | /agent/v1/download/linux/:arch | Binary Agent cho `amd64` hoặc `arm64` |
+| GET | /agent/v1/download/linux/:arch.sig | Chữ ký Ed25519 của binary, do release pipeline tạo |
 
 ---
 
 # 7. Agent Protocol
 
-## 7.1. Communication Design
+## 7.1. Thiết kế giao tiếp
 
-Agent communication uses outbound TLS connections.
+Agent giao tiếp bằng kết nối TLS outbound.
 
-Recommended MVP transport:
+Transport đề xuất cho MVP:
 
-- HTTPS for registration and control requests.
-- WebSocket over TLS for persistent communication.
-- JSON messages with versioned schemas.
-- mTLS for authenticated agent identity.
-- A dedicated Agent listener (separate port or hostname). The Control Plane terminates mTLS on this listener itself; the reverse proxy routes it by SNI as TCP passthrough and never terminates it. This listener is the Agent Gateway: it validates client certificates, checks revocation, and rate-limits connection attempts and messages per Agent.
+- HTTPS cho đăng ký và các request điều khiển.
+- WebSocket qua TLS cho kết nối lâu dài.
+- Message JSON với schema có phiên bản.
+- mTLS để xác thực danh tính agent.
+- Một listener riêng cho Agent (port hoặc hostname riêng). Control Plane tự terminate mTLS trên listener này; reverse proxy định tuyến theo SNI ở dạng TCP passthrough và không bao giờ terminate. Listener này là Agent Gateway: nó xác thực chứng chỉ client, kiểm tra thu hồi, và giới hạn tốc độ kết nối cũng như message theo từng Agent.
 
-Control requests from the Control Plane to an Agent travel over that Agent's persistent WebSocket. The Agent never listens on a network port.
+Request điều khiển từ Control Plane tới Agent đi qua WebSocket lâu dài của chính Agent đó. Agent không bao giờ lắng nghe trên port mạng.
 
-Do not build a custom transport protocol.
+Không tự xây dựng giao thức transport riêng.
 
-A later version can move to gRPC if there is a clear performance or streaming requirement.
+Phiên bản sau có thể chuyển sang gRPC nếu có yêu cầu rõ ràng về hiệu năng hoặc streaming.
 
-## 7.2. Agent Registration
+## 7.2. Đăng ký Agent
 
-Registration flow:
+Luồng đăng ký:
 
 ```text
 Administrator
@@ -1359,29 +1359,29 @@ Agent receives certificate
 Connect using mTLS
 ```
 
-Registration token properties:
+Thuộc tính của registration token:
 
-- Single-use.
-- Short expiry.
-- Scoped to one server.
-- Revocable.
-- Stored hashed in the database.
+- Dùng một lần.
+- Hết hạn nhanh.
+- Giới hạn cho một server.
+- Thu hồi được.
+- Lưu dạng hash trong database.
 
-Never embed long-lived credentials in installation commands.
+Không bao giờ nhúng credential dài hạn vào lệnh cài đặt.
 
-Agent PKI:
+PKI của Agent:
 
-- An internal certificate authority is used only for Agents. Its private key lives only in the Certificate Signer (3.2), never in the API container or the database.
-- The Agent generates its private key locally and sends a CSR. The private key never leaves the VPS.
-- Each certificate identifies exactly one server: its subject is `urn:unified-server:server:<server-id>`, and the Agent Gateway maps every connection to that server ID.
-- The CA private key is mounted only into the signer container (section 12.10).
-- Agent certificates are valid for 30 days and are renewed automatically after two thirds of their lifetime.
-- On every connection, the Control Plane checks the certificate serial against the `agents` table. A revoked Agent is rejected immediately, without relying on CRLs.
-- During registration the Agent reports host facts (machine ID, hostname, OS, architecture), which are recorded and shown to the administrator.
+- Một certificate authority nội bộ chỉ dùng cho Agent. Private key của CA chỉ nằm trong Certificate Signer (3.2), không bao giờ ở container API hay trong database.
+- Agent tự tạo private key tại chỗ và gửi CSR. Private key không bao giờ rời khỏi VPS.
+- Mỗi chứng chỉ định danh đúng một server: subject là `urn:unified-server:server:<server-id>`, và Agent Gateway ánh xạ mọi kết nối tới server ID đó.
+- Private key của CA chỉ được mount vào container signer (mục 12.10).
+- Chứng chỉ Agent có hiệu lực 30 ngày và được tự động gia hạn sau 2/3 thời gian hiệu lực.
+- Ở mỗi kết nối, Control Plane đối chiếu serial của chứng chỉ với bảng `agents`. Agent đã bị thu hồi bị từ chối ngay, không phụ thuộc CRL.
+- Khi đăng ký, Agent báo cáo thông tin host (machine ID, hostname, OS, kiến trúc); thông tin này được lưu lại và hiển thị cho administrator.
 
-## 7.3. Agent Message Envelope
+## 7.3. Envelope của message Agent
 
-Every message uses a versioned envelope:
+Mọi message đều dùng envelope có phiên bản:
 
 ```json
 {
@@ -1394,35 +1394,35 @@ Every message uses a versioned envelope:
 }
 ```
 
-The protocol version must be negotiated during connection.
+Phiên bản protocol phải được thương lượng khi kết nối.
 
-## 7.4. Agent Operations
+## 7.4. Các operation của Agent
 
-Initial operation types:
+Các loại operation ban đầu:
 
-| Operation | Purpose |
+| Operation | Mục đích |
 |---|---|
-| server.info | Host information |
-| server.metrics | Host metrics |
-| docker.info | Docker runtime information |
-| docker.list_containers | List containers |
-| docker.container.logs | Stream logs |
+| server.info | Thông tin host |
+| server.metrics | Metric của host |
+| docker.info | Thông tin Docker runtime |
+| docker.list_containers | Liệt kê container |
+| docker.container.logs | Stream log |
 | docker.container.restart | Restart container |
-| docker.container.stop | Stop container |
-| docker.container.start | Start container |
+| docker.container.stop | Dừng container |
+| docker.container.start | Khởi động container |
 | build.execute | Build image |
 | image.pull | Pull image |
-| compose.validate | Validate Compose |
+| compose.validate | Kiểm tra Compose |
 | compose.deploy | Deploy Compose |
-| compose.remove | Remove Compose project |
-| deployment.health_check | Verify deployment |
-| service.deploy | Create and start containers for a release (Dockerfile applications) |
-| service.retire | Stop and remove the containers of a previous release |
-| container.run_one_off | Run a pre-deploy command in a one-off container |
-| proxy.apply_routes | Write Traefik dynamic configuration for domains |
-| policy.describe | Report the Agent's local deployment policy |
+| compose.remove | Xóa Compose project |
+| deployment.health_check | Xác minh deployment |
+| service.deploy | Tạo và khởi động container cho một release (ứng dụng Dockerfile) |
+| service.retire | Dừng và xóa container của release trước |
+| container.run_one_off | Chạy lệnh pre-deploy trong một container dùng một lần |
+| proxy.apply_routes | Ghi cấu hình động Traefik cho domain |
+| policy.describe | Báo cáo chính sách deployment cục bộ của Agent |
 
-## 7.5. Operation Lifecycle
+## 7.5. Vòng đời operation
 
 ```text
 RECEIVED
@@ -1443,51 +1443,51 @@ RUNNING
    +------> CANCELLED
 ```
 
-Agent must report operation status to the Control Plane.
+Agent phải báo cáo trạng thái operation về Control Plane.
 
-Every operation must contain:
+Mỗi operation phải chứa:
 
 - operation_id
 - server_id
-- deployment_id if applicable
+- deployment_id nếu có
 - idempotency_key
 - operation_type
 - timeout
 - payload
 - created_at
 
-## 7.6. Idempotency and Retry
+## 7.6. Idempotency và retry
 
-The Control Plane must assume network messages can be duplicated.
+Control Plane phải giả định message mạng có thể bị trùng lặp.
 
-Rules:
+Quy tắc:
 
-- Every operation has a unique ID.
-- Agent persists recently completed operation IDs.
-- Duplicate operations must not execute twice.
-- Retry is allowed only for operations classified as retryable.
-- Destructive operations require explicit authorization.
-- Timeout must not automatically imply that an operation failed; reconcile actual runtime state.
+- Mỗi operation có ID duy nhất.
+- Agent lưu lại ID của các operation đã hoàn thành gần đây.
+- Operation trùng lặp không được thực thi hai lần.
+- Chỉ được retry các operation được phân loại là retryable.
+- Operation phá hủy (destructive) cần được phân quyền tường minh.
+- Timeout không được tự động coi là operation thất bại; phải đối soát (reconcile) với trạng thái runtime thực tế.
 
-## 7.7. Agent Reliability
+## 7.7. Độ tin cậy của Agent
 
-Agent requirements:
+Yêu cầu với Agent:
 
-- Automatic reconnect with exponential backoff and jitter.
-- Heartbeat every 30 seconds.
-- Mark offline after a configurable missed-heartbeat threshold.
-- Resume event streaming after reconnect where possible.
-- Local operation timeout.
-- Bounded log buffers.
-- Graceful shutdown.
-- Version compatibility checks.
-- Certificate rotation.
+- Tự động kết nối lại với exponential backoff và jitter.
+- Heartbeat mỗi 30 giây.
+- Đánh dấu offline sau một ngưỡng heartbeat bị lỡ có thể cấu hình.
+- Tiếp tục stream event sau khi kết nối lại khi có thể.
+- Timeout operation cục bộ.
+- Buffer log có giới hạn.
+- Tắt êm (graceful shutdown).
+- Kiểm tra tương thích phiên bản.
+- Xoay vòng chứng chỉ.
 
-Agent should not store unrestricted long-lived Control Plane secrets.
+Agent không nên lưu secret dài hạn, không giới hạn của Control Plane.
 
-## 7.8. Agentless Adapter Contract
+## 7.8. Hợp đồng của Agentless Adapter
 
-Both Agent and SSH implementations must satisfy a common backend interface:
+Cả hai cách triển khai Agent và SSH phải thỏa mãn một interface backend chung:
 
 ```go
 type ServerExecutor interface {
@@ -1509,35 +1509,35 @@ type ServerExecutor interface {
 }
 ```
 
-Implementations:
+Các cách triển khai:
 
 - AgentExecutor (MVP)
 - SSHExecutor (P1)
 
-This keeps deployment orchestration independent of the connection mechanism.
+Điều này giúp việc điều phối deployment độc lập với cơ chế kết nối.
 
 ---
 
 # 8. Deployment Engine
 
-This is the most important business domain in Unified Server.
+Đây là miền nghiệp vụ quan trọng nhất của Unified Server.
 
-## 8.1. Deployment Types
+## 8.1. Các loại deployment
 
-### Type A: Dockerfile Deployment
+### Loại A: Deploy bằng Dockerfile
 
-Developer connects a Git repository and provides:
+Developer kết nối Git repository và cung cấp:
 
 - Branch.
-- Dockerfile path.
+- Đường dẫn Dockerfile.
 - Build context.
-- Build arguments.
+- Build argument.
 - Image repository.
-- Application port.
+- Port của ứng dụng.
 - Health check.
-- Runtime configuration.
+- Cấu hình runtime.
 
-Workflow:
+Luồng xử lý:
 
 ```text
 Git Webhook
@@ -1570,24 +1570,24 @@ Health Check
 Mark Deployment Successful
 ```
 
-### Type B: Docker Compose Deployment
+### Loại B: Deploy bằng Docker Compose
 
-Developer provides a Compose file.
+Developer cung cấp file Compose.
 
-Supported configuration:
+Cấu hình được hỗ trợ:
 
 - Services.
 - Images.
-- Build definitions (P1; in the MVP every Compose service must reference an image).
+- Build definitions (P1; trong MVP mọi service Compose phải tham chiếu image).
 - Networks.
 - Volumes.
 - Ports.
-- Environment variables.
-- Health checks.
-- Restart policies.
-- Resource limits.
+- Biến môi trường.
+- Health check.
+- Restart policy.
+- Giới hạn tài nguyên.
 
-Workflow:
+Luồng xử lý:
 
 ```text
 Compose Source
@@ -1617,22 +1617,22 @@ Verify Services
 Create Release
 ```
 
-MVP restrictions:
+Giới hạn của MVP:
 
-- No privileged containers by default.
-- No host networking by default.
-- No arbitrary host bind mounts without explicit approval.
-- No Docker socket mount by default.
-- No unrestricted external volume configuration.
-- No automatic deletion of persistent volumes during redeployment.
-- No `cap_add`, `pid: host`, `ipc: host`, or device mappings without explicit approval.
-- Compose applications deploy to exactly one target (section 8.8).
+- Mặc định không cho container privileged.
+- Mặc định không cho host networking.
+- Không cho bind mount host tùy ý khi chưa được phê duyệt tường minh.
+- Mặc định không cho mount Docker socket.
+- Không cho cấu hình external volume không giới hạn.
+- Không tự động xóa persistent volume khi deploy lại.
+- Không cho `cap_add`, `pid: host`, `ipc: host` hay ánh xạ device khi chưa được phê duyệt tường minh.
+- Ứng dụng Compose chỉ deploy lên đúng một target (mục 8.8).
 
-Compose files must be parsed and validated before deployment. The policy is checked by the Control Plane before a job is created and again by the Agent before execution (section 12.6).
+File Compose phải được parse và kiểm tra trước khi deploy. Chính sách được Control Plane kiểm tra trước khi tạo job và được Agent kiểm tra lại trước khi thực thi (mục 12.6).
 
-## 8.2. Build Strategy
+## 8.2. Chiến lược build
 
-The Build Engine must support an abstraction for build execution:
+Build Engine phải có một abstraction cho việc thực thi build:
 
 ```go
 type BuildExecutor interface {
@@ -1641,97 +1641,97 @@ type BuildExecutor interface {
 }
 ```
 
-Initial implementation:
+Cách triển khai ban đầu:
 
-- BuildKit on a VPS enabled as a builder (`servers.can_build`).
+- BuildKit trên một VPS được bật vai trò builder (`servers.can_build`).
 - Build image.
-- Push image to the bundled registry or a configured external registry.
-- Store immutable image digest.
+- Push image lên registry đi kèm hoặc một registry bên ngoài đã cấu hình.
+- Lưu image digest bất biến.
 
-Recommended design:
+Thiết kế đề xuất:
 
-- Separate build execution from deployment execution.
-- Allow different builder and runtime VPS.
-- Do not assume the Control Plane itself is a safe or scalable build environment.
-- Avoid sending raw environment secrets into Docker build arguments.
-- Support build-time secrets using BuildKit secret mounts.
+- Tách việc thực thi build khỏi việc thực thi deployment.
+- Cho phép VPS builder và VPS runtime khác nhau.
+- Không giả định bản thân Control Plane là môi trường build an toàn hay mở rộng được.
+- Tránh đưa secret môi trường thô vào Docker build argument.
+- Hỗ trợ secret lúc build bằng BuildKit secret mount.
 
-MVP builder rules:
+Quy tắc builder trong MVP:
 
-- At least one server must be enabled as a builder. A dedicated builder VPS is recommended.
-- Enabling builds on a server that runs Production workloads requires an explicit per-server opt-in, because building untrusted code on that host is equivalent to running it there. The dashboard shows a warning for such servers.
-- BuildKit runs with CPU and memory limits so that a build cannot starve applications on the same host.
-- Builders receive only short-lived, read-only, repository-scoped Git credentials (for example, GitHub App installation tokens). Long-lived Git credentials never leave the Control Plane.
-- Production runtime secrets are never sent to builders.
-- Builds never run on the Control Plane host.
+- Phải có ít nhất một server được bật vai trò builder. Khuyến nghị dùng một VPS builder riêng.
+- Bật build trên server đang chạy workload Production cần opt-in tường minh cho từng server, vì build code không tin cậy trên host đó tương đương với chạy code đó trên host. Dashboard hiển thị cảnh báo cho các server như vậy.
+- BuildKit chạy với giới hạn CPU và bộ nhớ để một build không thể làm đói tài nguyên của ứng dụng trên cùng host.
+- Builder chỉ nhận Git credential ngắn hạn, chỉ đọc, giới hạn theo repository (ví dụ installation token của GitHub App). Git credential dài hạn không bao giờ rời khỏi Control Plane.
+- Secret runtime của Production không bao giờ được gửi tới builder.
+- Build không bao giờ chạy trên host của Control Plane.
 
 ## 8.3. Image Registry
 
-Support:
+Hỗ trợ:
 
 - Docker Hub.
 - GitHub Container Registry.
-- Generic OCI-compatible registries.
+- Registry tương thích OCI nói chung.
 
-The Control Plane installation includes an optional bundled OCI registry (CNCF Distribution). Agents reach it over the same outbound path they use for the Control Plane, so the first deployment does not need an external registry account.
+Bản cài Control Plane có kèm một OCI registry tùy chọn (CNCF Distribution). Agent truy cập registry qua cùng đường outbound mà chúng dùng cho Control Plane, nên lần deploy đầu tiên không cần tài khoản registry bên ngoài.
 
-Registry credentials must be encrypted at rest.
+Credential của registry phải được mã hóa khi lưu.
 
-Agents receive registry pull credentials per operation and pass them to the Docker Engine API (`X-Registry-Auth`). Agents never write registry credentials to disk.
+Agent nhận credential pull registry theo từng operation và truyền vào Docker Engine API (`X-Registry-Auth`). Agent không bao giờ ghi credential registry xuống đĩa.
 
-Image tags should include:
+Image tag nên bao gồm:
 
 - Commit SHA.
-- Release version.
-- Optional human-readable tag.
+- Phiên bản release.
+- Tag dễ đọc (tùy chọn).
 
-Production deployment should use the image digest.
+Deployment production nên dùng image digest.
 
-## 8.4. Deployment Strategies
+## 8.4. Chiến lược deployment
 
-Initial strategies:
+Các chiến lược ban đầu:
 
 ### RECREATE
 
-- Stop old service.
-- Start new service.
-- Verify health.
-- Mark deployment successful.
+- Dừng service cũ.
+- Khởi động service mới.
+- Kiểm tra health.
+- Đánh dấu deployment thành công.
 
-Simple, but may cause downtime. Default for Compose applications.
+Đơn giản nhưng có thể gây downtime. Mặc định cho ứng dụng Compose.
 
 ### START_FIRST
 
-Zero-downtime deployment on a single VPS. Default for Dockerfile applications that define a health check.
+Deploy không downtime trên một VPS. Mặc định cho ứng dụng Dockerfile có định nghĩa health check.
 
-- Start the new container alongside the old one.
-- Verify health.
-- Switch Traefik routing to the new container.
-- Drain and stop the old container.
+- Khởi động container mới song song với container cũ.
+- Kiểm tra health.
+- Chuyển định tuyến Traefik sang container mới.
+- Drain và dừng container cũ.
 
-If health verification fails, the old container keeps serving traffic and the deployment is marked failed. START_FIRST is not available for services that publish host ports or mount volumes that two containers cannot share safely.
+Nếu kiểm tra health thất bại, container cũ tiếp tục phục vụ traffic và deployment bị đánh dấu thất bại. START_FIRST không dùng được cho service publish port của host hoặc mount volume mà hai container không thể dùng chung an toàn.
 
 ### ROLLING
 
-For multiple VPS targets. Each target is updated with START_FIRST when possible, otherwise RECREATE:
+Dành cho nhiều VPS target. Mỗi target được cập nhật bằng START_FIRST nếu có thể, nếu không thì RECREATE:
 
-- Deploy to one target.
-- Verify health.
-- Continue to the next target.
-- Stop on failure according to configured policy.
+- Deploy lên một target.
+- Kiểm tra health.
+- Chuyển sang target tiếp theo.
+- Dừng khi lỗi theo chính sách đã cấu hình.
 
 ### BLUE_GREEN
 
-Future feature, mainly for Compose applications.
+Tính năng tương lai, chủ yếu cho ứng dụng Compose.
 
-- Start a new application version alongside the old version.
-- Verify the new version.
-- Switch proxy routing.
-- Retain the old version for rollback.
+- Khởi động phiên bản ứng dụng mới song song với phiên bản cũ.
+- Kiểm tra phiên bản mới.
+- Chuyển định tuyến proxy.
+- Giữ phiên bản cũ để rollback.
 
-Do not promise zero downtime for every Docker Compose configuration. It depends on the application's architecture, state handling, health checks, and reverse proxy.
+Không hứa zero downtime cho mọi cấu hình Docker Compose. Điều đó phụ thuộc vào kiến trúc ứng dụng, cách xử lý state, health check và reverse proxy.
 
-## 8.5. Deployment State Machine
+## 8.5. State machine của deployment
 
 ```text
 PENDING
@@ -1767,155 +1767,155 @@ HEALTH_CHECKING
              ROLLED_BACK
 ```
 
-Additional terminal states:
+Các trạng thái kết thúc bổ sung:
 
 - CANCELLED
 - PARTIALLY_SUCCEEDED
 - TIMED_OUT
 
-A multi-VPS deployment must track status independently for each target.
+Deployment nhiều VPS phải theo dõi trạng thái riêng cho từng target.
 
-## 8.6. Failure Handling
+## 8.6. Xử lý lỗi
 
-Examples:
+Ví dụ:
 
-| Failure | Handling |
+| Lỗi | Cách xử lý |
 |---|---|
-| Git clone failed | Fail build, preserve logs |
-| Docker build failed | Fail build |
-| Registry authentication failed | Fail push, notify |
-| Agent offline | Retry with timeout |
-| SSH connection failed | Retry based on policy |
-| Compose validation failed | Reject before deployment |
-| Image pull failed | Fail target |
-| Pre-deploy command failed | Abort before switching traffic |
-| Container startup failed | Capture logs |
-| Health check failed | Mark target failed |
-| Rolling deployment failed | Stop remaining rollout |
-| Rollback failed | Mark rollback failure and alert |
+| Git clone thất bại | Build thất bại, giữ lại log |
+| Docker build thất bại | Build thất bại |
+| Xác thực registry thất bại | Push thất bại, gửi thông báo |
+| Agent offline | Retry kèm timeout |
+| Kết nối SSH thất bại | Retry theo chính sách |
+| Kiểm tra Compose thất bại | Từ chối trước khi deploy |
+| Pull image thất bại | Target thất bại |
+| Lệnh pre-deploy thất bại | Hủy trước khi chuyển traffic |
+| Container khởi động thất bại | Thu thập log |
+| Health check thất bại | Đánh dấu target thất bại |
+| Rolling deployment thất bại | Dừng phần rollout còn lại |
+| Rollback thất bại | Đánh dấu rollback thất bại và cảnh báo |
 
-A deployment must not be marked successful simply because Docker accepted the container creation request.
+Deployment không được đánh dấu thành công chỉ vì Docker đã chấp nhận request tạo container.
 
 ## 8.7. Rollback
 
-Rollback creates a new deployment referencing a previous immutable release.
+Rollback tạo một deployment mới tham chiếu tới một release bất biến trước đó.
 
-It must not mutate historical release records.
+Rollback không được sửa đổi các bản ghi release trong lịch sử.
 
-For Dockerfile deployments:
+Với deployment Dockerfile:
 
-- Reuse previous image digest.
-- Reapply the appropriate environment configuration.
-- Redeploy.
+- Dùng lại image digest trước đó.
+- Áp dụng lại cấu hình environment phù hợp.
+- Deploy lại.
 
-For Compose deployments:
+Với deployment Compose:
 
-- Reuse previous Compose snapshot.
-- Reuse previous image digests.
-- Restore previous configuration snapshot.
+- Dùng lại Compose snapshot trước đó.
+- Dùng lại các image digest trước đó.
+- Khôi phục config snapshot trước đó.
 
-Persistent volumes must not be automatically reverted or deleted.
+Persistent volume không được tự động hoàn nguyên hay xóa.
 
-## 8.8. Multi-VPS Rules (MVP)
+## 8.8. Quy tắc multi-VPS (MVP)
 
-- Multi-target deployments are allowed only for Dockerfile applications without named volumes or host bind mounts (stateless services).
-- Compose applications deploy to exactly one target. Stateful services such as databases and queues therefore run on a single VPS.
-- Each target runs a complete, independent copy of the application. There is no private networking between services on different VPS.
-- Traffic across targets is distributed by DNS (multiple A/AAAA records) or an external load balancer (section 10).
-- A multi-target deployment is SUCCEEDED only when every enabled target succeeds. Otherwise it ends as PARTIALLY_SUCCEEDED or FAILED according to the rollout policy.
+- Deployment nhiều target chỉ được phép cho ứng dụng Dockerfile không có named volume hay bind mount host (service stateless).
+- Ứng dụng Compose chỉ deploy lên đúng một target. Vì vậy các service có state như database và queue chạy trên một VPS duy nhất.
+- Mỗi target chạy một bản sao hoàn chỉnh, độc lập của ứng dụng. Không có mạng private giữa các service trên các VPS khác nhau.
+- Traffic giữa các target được phân phối bằng DNS (nhiều bản ghi A/AAAA) hoặc load balancer bên ngoài (mục 10).
+- Deployment nhiều target chỉ SUCCEEDED khi mọi target được bật đều thành công. Nếu không, nó kết thúc ở PARTIALLY_SUCCEEDED hoặc FAILED theo chính sách rollout.
 
-## 8.9. Deployment Concurrency
+## 8.9. Đồng thời trong deployment
 
-- At most one deployment per environment can be active (from BUILDING through HEALTH_CHECKING). A partial unique index enforces this (section 5.5).
-- A new deployment for an environment that already has an active deployment is queued.
-- When a Git push triggers a deployment while an older webhook-triggered deployment for the same environment is still queued, the older one is cancelled as superseded. Running deployments are never cancelled automatically.
-- Git webhooks are deduplicated by delivery ID (`deployments.trigger_reference`).
+- Mỗi environment chỉ có tối đa một deployment đang hoạt động (từ BUILDING tới HEALTH_CHECKING). Một partial unique index bảo đảm điều này (mục 5.5).
+- Deployment mới cho environment đang có deployment hoạt động sẽ được đưa vào hàng đợi.
+- Khi một Git push kích hoạt deployment trong lúc một deployment cũ hơn do webhook kích hoạt cho cùng environment vẫn đang chờ, deployment cũ bị hủy vì đã bị thay thế. Deployment đang chạy không bao giờ bị hủy tự động.
+- Git webhook được khử trùng lặp theo delivery ID (`deployments.trigger_reference`).
 
-## 8.10. Pre-deploy Commands
+## 8.10. Lệnh pre-deploy
 
-- An environment may define a pre-deploy command, for example database migrations.
-- It runs once per deployment, in a one-off container from the new release's image with the environment's runtime configuration, before any traffic switch.
-- For multi-target deployments it runs on the first target only.
-- A non-zero exit code or a timeout aborts the deployment before traffic is switched.
-- Pre-deploy commands must be safe to run more than once. The platform does not roll back their effects.
-- The command runs only inside a container of the application's own image, never on the host, and only as configured on the environment. There is no API to run an ad-hoc command.
+- Environment có thể định nghĩa một lệnh pre-deploy, ví dụ migration database.
+- Lệnh chạy một lần cho mỗi deployment, trong một container dùng một lần từ image của release mới với cấu hình runtime của environment, trước khi chuyển traffic.
+- Với deployment nhiều target, lệnh chỉ chạy trên target đầu tiên.
+- Exit code khác 0 hoặc timeout sẽ hủy deployment trước khi chuyển traffic.
+- Lệnh pre-deploy phải an toàn khi chạy nhiều lần. Nền tảng không rollback tác động của chúng.
+- Lệnh chỉ chạy bên trong container từ chính image của ứng dụng, không bao giờ trên host, và chỉ theo đúng cấu hình của environment. Không có API để chạy lệnh tùy ý.
 
-## 8.11. Automatic Rollback
+## 8.11. Rollback tự động
 
-- Controlled per environment by `auto_rollback` (enabled by default).
-- START_FIRST failures need no rollback, because the old container keeps serving traffic.
-- In a ROLLING deployment, a failed target stops the rollout. If `auto_rollback` is enabled, targets that were already updated are redeployed with the previous release.
-- The failed deployment moves to ROLLING_BACK and links to a new deployment with trigger type ROLLBACK (`rollback_of_deployment_id`). It becomes ROLLED_BACK when that deployment succeeds.
-- If there is no previous successful release, the deployment fails without rollback.
+- Điều khiển theo từng environment bằng `auto_rollback` (mặc định bật).
+- START_FIRST thất bại không cần rollback, vì container cũ vẫn phục vụ traffic.
+- Trong ROLLING deployment, một target thất bại sẽ dừng rollout. Nếu bật `auto_rollback`, các target đã được cập nhật sẽ được deploy lại bằng release trước.
+- Deployment thất bại chuyển sang ROLLING_BACK và liên kết tới một deployment mới có trigger type ROLLBACK (`rollback_of_deployment_id`). Nó trở thành ROLLED_BACK khi deployment đó thành công.
+- Nếu không có release thành công nào trước đó, deployment thất bại mà không rollback.
 
 ---
 
-# 9. Environment & Configuration Management
+# 9. Quản lý environment & cấu hình
 
-## 9.1. Environment Model
+## 9.1. Mô hình environment
 
-Each application can have multiple environments:
+Mỗi ứng dụng có thể có nhiều environment:
 
 - Development.
 - Staging.
 - Production.
 
-Each environment contains:
+Mỗi environment bao gồm:
 
-- Branch configuration.
-- Deployment targets.
-- Environment variables.
-- Secrets.
-- Domain configuration.
-- Deployment policy.
+- Cấu hình branch.
+- Deployment target.
+- Biến môi trường.
+- Secret.
+- Cấu hình domain.
+- Chính sách deployment.
 
-## 9.2. Variable Types
+## 9.2. Các loại biến
 
-Each variable has a kind and a secrecy flag:
+Mỗi biến có một kind và một cờ bí mật:
 
-| Kind | Used at | Notes |
+| Kind | Dùng ở | Ghi chú |
 |---|---|---|
-| RUNTIME | Container runtime | Default |
-| BUILD_ARG | Image build (`--build-arg`) | Must not be secret; visible in image history |
-| BUILD_SECRET | Image build (BuildKit secret mount) | Never written into image layers |
+| RUNTIME | Runtime của container | Mặc định |
+| BUILD_ARG | Build image (`--build-arg`) | Không được là secret; hiển thị trong lịch sử image |
+| BUILD_SECRET | Build image (BuildKit secret mount) | Không bao giờ ghi vào layer của image |
 
-`is_secret` controls masking and API visibility independently of kind. A secret variable cannot have kind BUILD_ARG.
+`is_secret` điều khiển việc che giá trị và mức hiển thị qua API, độc lập với kind. Biến secret không thể có kind BUILD_ARG.
 
-Do not confuse build-time configuration with runtime configuration.
+Không nhầm lẫn cấu hình lúc build với cấu hình lúc runtime.
 
-## 9.3. Secret Handling
+## 9.3. Xử lý secret
 
-Rules:
+Quy tắc:
 
-- Encrypt secret values before database persistence.
-- Use envelope encryption.
-- Keep the master encryption key outside PostgreSQL.
-- Use a versioned encryption key.
-- Never return secret plaintext through normal GET APIs.
-- Mask secret values in logs.
-- Avoid logging complete process environment.
-- Never inject secrets into Docker build arguments; use BUILD_SECRET variables.
-- Support secret rotation.
+- Mã hóa giá trị secret trước khi lưu vào database.
+- Dùng envelope encryption.
+- Giữ master encryption key bên ngoài PostgreSQL.
+- Dùng encryption key có phiên bản.
+- Không bao giờ trả secret dạng plaintext qua các API GET thông thường.
+- Che giá trị secret trong log.
+- Tránh log toàn bộ environment của process.
+- Không bao giờ đưa secret vào Docker build argument; dùng biến BUILD_SECRET.
+- Hỗ trợ xoay vòng secret.
 
-A production-ready installation should support external key management in a later release.
+Một bản cài sẵn sàng cho production nên hỗ trợ quản lý key bên ngoài ở bản phát hành sau.
 
 ---
 
-# 10. Domain & SSL Management
+# 10. Quản lý domain & SSL
 
-Use a reverse proxy on each target VPS that serves domains.
+Dùng reverse proxy trên mỗi VPS target có phục vụ domain.
 
-Recommended MVP option: Traefik, configured through its file provider.
+Lựa chọn đề xuất cho MVP: Traefik, cấu hình qua file provider.
 
-Responsibilities:
+Trách nhiệm:
 
-- HTTP routing.
-- HTTPS termination.
-- ACME certificate issuance.
-- Routing to application containers.
-- Domain-to-service mapping.
+- Định tuyến HTTP.
+- Terminate HTTPS.
+- Cấp chứng chỉ ACME.
+- Định tuyến tới container ứng dụng.
+- Ánh xạ domain tới service.
 
-Example:
+Ví dụ:
 
 ```text
 api.example.com
@@ -1927,114 +1927,114 @@ Traefik :443
 Application Container :3000
 ```
 
-Configuration rules:
+Quy tắc cấu hình:
 
-- The Agent writes Traefik's dynamic configuration files. Traefik does not mount the Docker socket and does not read container labels.
-- Each VPS has one shared proxy network. Only services with a domain join it; otherwise each application gets its own Docker network.
-- Application containers do not publish host ports. Traefik reaches them over the proxy network.
+- Agent ghi các file cấu hình động của Traefik. Traefik không mount Docker socket và không đọc label của container.
+- Mỗi VPS có một proxy network dùng chung. Chỉ service có domain mới tham gia network này; ngoài ra mỗi ứng dụng có Docker network riêng.
+- Container ứng dụng không publish port của host. Traefik truy cập chúng qua proxy network.
 
-Certificates:
+Chứng chỉ:
 
-- Single-target domains use the ACME HTTP-01 challenge.
-- Domains served by multiple targets require the ACME DNS-01 challenge through a supported DNS provider (Cloudflare first). With HTTP-01, validation could reach a target that did not request the certificate.
-- In the MVP each target obtains its own certificate. Central issuance is a later enhancement.
+- Domain chỉ có một target dùng ACME challenge HTTP-01.
+- Domain được phục vụ bởi nhiều target cần ACME challenge DNS-01 qua một DNS provider được hỗ trợ (Cloudflare trước tiên). Với HTTP-01, việc xác thực có thể tới một target không phải nơi đã yêu cầu chứng chỉ.
+- Trong MVP, mỗi target tự lấy chứng chỉ riêng. Cấp chứng chỉ tập trung là cải tiến về sau.
 
-Traffic across multiple VPS:
+Traffic qua nhiều VPS:
 
-- The MVP does not load-balance across VPS. Users point multiple DNS records at the targets or put an external load balancer in front of them.
-- DNS round-robin is not health-aware. The documentation must state this limitation.
+- MVP không cân bằng tải giữa các VPS. Người dùng trỏ nhiều bản ghi DNS tới các target hoặc đặt load balancer bên ngoài phía trước.
+- DNS round-robin không nhận biết health. Tài liệu phải nêu rõ giới hạn này.
 
-MVP requirements:
+Yêu cầu MVP:
 
-- Domain ownership validation where appropriate.
-- DNS configuration instructions.
-- HTTPS certificate issuance.
-- Certificate renewal.
-- Routing configuration.
-- Domain removal.
-- Deployment health validation.
+- Xác thực quyền sở hữu domain khi phù hợp.
+- Hướng dẫn cấu hình DNS.
+- Cấp chứng chỉ HTTPS.
+- Gia hạn chứng chỉ.
+- Cấu hình định tuyến.
+- Xóa domain.
+- Kiểm tra health của deployment.
 
-Do not assume every VPS has public inbound connectivity. A VPS behind NAT can be managed and can run workers, but it cannot serve public domains without inbound ports 80/443 or an external tunnel. Document required ports and support custom reverse-proxy configuration later.
+Không giả định mọi VPS đều nhận được kết nối inbound public. VPS sau NAT vẫn quản lý được và chạy được worker, nhưng không thể phục vụ domain public nếu không có port inbound 80/443 hoặc tunnel bên ngoài. Ghi tài liệu về các port cần thiết và hỗ trợ cấu hình reverse proxy tùy chỉnh sau này.
 
 ---
 
-# 11. Monitoring & Operations
+# 11. Giám sát & vận hành
 
-## 11.1. VPS Metrics
+## 11.1. Metric của VPS
 
-Collect:
+Thu thập:
 
-- CPU usage.
-- Memory usage.
-- Disk usage.
-- Network throughput.
+- Mức dùng CPU.
+- Mức dùng bộ nhớ.
+- Mức dùng đĩa.
+- Thông lượng mạng.
 - Uptime.
-- Agent connectivity.
-- Docker daemon health.
+- Tình trạng kết nối của Agent.
+- Tình trạng Docker daemon.
 
-## 11.2. Application Metrics
+## 11.2. Metric của ứng dụng
 
-Collect:
+Thu thập:
 
-- Container status.
-- Container CPU.
-- Container memory.
-- Container restart count.
-- Container health status.
-- Image version.
-- Deployment version.
+- Trạng thái container.
+- CPU của container.
+- Bộ nhớ của container.
+- Số lần container restart.
+- Trạng thái health của container.
+- Phiên bản image.
+- Phiên bản deployment.
 
-## 11.3. Logs
+## 11.3. Log
 
-Support:
+Hỗ trợ:
 
-- Build logs.
-- Deployment logs.
-- Container stdout/stderr.
-- Agent operation logs.
-- Audit events.
+- Log build.
+- Log deployment.
+- stdout/stderr của container.
+- Log operation của Agent.
+- Audit event.
 
-Logs must be streamed through WebSocket to authorized users.
+Log phải được stream qua WebSocket tới người dùng có quyền.
 
-Apply retention limits and avoid storing secrets.
+Áp dụng giới hạn thời gian lưu và tránh lưu secret.
 
-## 11.4. Health Checks
+## 11.4. Health check
 
-Support:
+Hỗ trợ:
 
 - Docker health check.
 - HTTP health endpoint.
-- TCP connection check.
-- Startup timeout.
-- Retry count.
-- Grace period.
+- Kiểm tra kết nối TCP.
+- Timeout khởi động.
+- Số lần retry.
+- Thời gian ân hạn (grace period).
 
-A deployment is successful only after its configured health criteria are met.
+Deployment chỉ thành công sau khi đạt các tiêu chí health đã cấu hình.
 
-## 11.5. Collection and Retention
+## 11.5. Thu thập và lưu trữ
 
-- Agents push host metrics every 15 seconds and container metrics every 30 seconds over their existing connection.
-- MVP: the Control Plane keeps only the latest values and a short in-memory window for live charts. Raw metrics are not written to PostgreSQL.
-- P1: 1-minute aggregates are stored in PostgreSQL for 30 days and power history charts and basic alerts.
+- Agent đẩy metric host mỗi 15 giây và metric container mỗi 30 giây qua kết nối hiện có.
+- MVP: Control Plane chỉ giữ giá trị mới nhất và một cửa sổ ngắn trong bộ nhớ cho biểu đồ live. Metric thô không được ghi vào PostgreSQL.
+- P1: dữ liệu tổng hợp theo phút được lưu trong PostgreSQL 30 ngày, phục vụ biểu đồ lịch sử và cảnh báo cơ bản.
 
 ---
 
-# 12. Security Specification
+# 12. Đặc tả bảo mật
 
-Security is a core product requirement because the platform controls Docker on remote servers.
+Bảo mật là yêu cầu cốt lõi của sản phẩm vì nền tảng điều khiển Docker trên các server từ xa.
 
-No architecture guarantees absolute security. The goal is to make each kind of compromise as hard as possible, to limit its blast radius, and to state the remaining risks plainly in the threat model and in the installation documentation.
+Không kiến trúc nào bảo đảm an toàn tuyệt đối. Mục tiêu là khiến mỗi loại xâm nhập khó nhất có thể, giới hạn phạm vi ảnh hưởng của nó, và nêu thẳng các rủi ro còn lại trong threat model cũng như tài liệu cài đặt.
 
-Security priorities, in order. When requirements conflict, the higher priority wins:
+Thứ tự ưu tiên bảo mật. Khi các yêu cầu mâu thuẫn, ưu tiên cao hơn thắng:
 
-1. **Organization isolation and RBAC:** no user can control another organization's servers (12.3).
-2. **PKI and mTLS:** no one can impersonate an Agent (7.2, 12.4).
-3. **Agent privilege isolation:** limit the damage when an Agent is compromised (12.4).
-4. **Operation authorization:** the Control Plane never becomes an uncontrolled remote shell (7.4, 12.4, 12.6).
-5. **Secrets encryption and audit:** protect credentials and trace every sensitive action (9.3, 12.8).
-6. **Certificate rotation and signed updates:** keep long-running installations safe (7.2, 12.4).
+1. **Cô lập organization và RBAC:** không user nào điều khiển được server của organization khác (12.3).
+2. **PKI và mTLS:** không ai giả mạo được Agent (7.2, 12.4).
+3. **Cô lập đặc quyền của Agent:** hạn chế thiệt hại khi Agent bị chiếm quyền (12.4).
+4. **Phân quyền operation:** Control Plane không bao giờ trở thành remote shell không kiểm soát (7.4, 12.4, 12.6).
+5. **Mã hóa secret và audit:** bảo vệ credential và truy vết mọi hành động nhạy cảm (9.3, 12.8).
+6. **Xoay vòng chứng chỉ và cập nhật có chữ ký:** giữ an toàn cho các bản cài chạy lâu dài (7.2, 12.4).
 
-Security layers, from the user down to the container runtime:
+Các lớp bảo mật, từ người dùng xuống tới container runtime:
 
 ```text
 Control Plane            Authentication · RBAC · Audit
@@ -2048,60 +2048,60 @@ VPS Agent                Operation allowlist · Validation · Local policy · Re
 Docker Engine            Local Unix socket only · No public Docker TCP                      (12.6)
 ```
 
-Non-negotiable principles. A design or code change that breaks one of them is rejected:
+Các nguyên tắc không thể thương lượng. Mọi thay đổi thiết kế hay code phá vỡ một trong số này đều bị từ chối:
 
-1. **No remote shell by default.** No API runs arbitrary shell commands on a host. Container exec (P1) is off by default and only opens a shell inside an application container (6.9).
-2. **The CA is separated from the Control Plane.** The CA signing key is never in the API container or the database; only the Certificate Signer holds it (3.2, 12.10).
-3. **Each Agent has its own identity.** Its certificate is bound to one server ID and supports revocation and renewal (7.2).
-4. **Operations are governed by policy.** Permissions depend on the operation type, the environment, and the server (12.11).
-5. **Agent binaries are signed.** Only binaries with a valid signature are installed, and updates can be rolled back (12.4, 15.3).
+1. **Mặc định không có remote shell.** Không API nào chạy lệnh shell tùy ý trên host. Container exec (P1) mặc định tắt và chỉ mở shell bên trong container ứng dụng (6.9).
+2. **CA tách biệt khỏi Control Plane.** Key ký của CA không bao giờ nằm trong container API hay database; chỉ Certificate Signer giữ nó (3.2, 12.10).
+3. **Mỗi Agent có danh tính riêng.** Chứng chỉ của nó gắn với một server ID và hỗ trợ thu hồi, gia hạn (7.2).
+4. **Operation chịu sự quản lý của chính sách.** Quyền phụ thuộc vào loại operation, environment và server (12.11).
+5. **Binary Agent có chữ ký.** Chỉ cài binary có chữ ký hợp lệ, và bản cập nhật có thể rollback (12.4, 15.3).
 
-## 12.1. Threat Model
+## 12.1. Threat model
 
-| Threat | Primary mitigations |
+| Mối đe dọa | Biện pháp giảm thiểu chính |
 |---|---|
-| Compromised Control Plane | Agent-side policy enforcement; Agent operation allowlist; no arbitrary command API; CA key held only by the separate Certificate Signer (3.2); cannot push unsigned Agent binaries (12.4) |
-| Malicious Agent binary | Releases signed with an Ed25519 key held by the release pipeline, never by the Control Plane; the installer and installed Agents verify signatures against a pinned public key; the previous binary is kept for rollback |
-| Compromised Agent (code execution in the Agent process) | Cannot be prevented, only contained: the Agent is root-equivalent on its own VPS through Docker. Per-server certificate; the Agent never receives other servers' secrets; revocation; non-root service user with systemd sandboxing; no listening port (12.4) |
-| Expired Agent certificate | Automatic renewal at two thirds of the 30-day lifetime (MVP); otherwise re-registration with a new one-time token |
-| Stolen SSH credentials (P1) | Envelope encryption; dedicated non-root deployment user; key rotation |
-| Stolen Agent certificate | 30-day certificates; revocation checked on every connection; private key generated and kept on the VPS |
-| Malicious Git repository or Dockerfile | Builds only on builder servers; build timeouts and resource limits; no production secrets during builds |
-| Malicious Compose configuration | Policy validation by both Control Plane and Agent; explicit approval for dangerous options |
-| Unauthorized container execution | Container exec is a separately granted, audited permission (P1) |
-| Cross-organization data access | `organization_id` scoping in every query; per-resource authorization checks |
-| Secret leakage through logs | Masking in logs; secrets never returned by list APIs; no full environment dumps |
-| Compromised VPS | Agent identity scoped to one server; Agents never receive other servers' secrets; revocation |
-| Replay or spoofed Agent messages | mTLS; message IDs and idempotency keys; timestamp validation |
-| Cross-site WebSocket hijacking | `Origin` validation on the WebSocket handshake; authenticated sessions |
+| Control Plane bị chiếm quyền | Agent tự thực thi chính sách; allowlist operation trên Agent; không có API chạy lệnh tùy ý; CA key chỉ do Certificate Signer riêng giữ (3.2); không thể đẩy binary Agent không có chữ ký (12.4) |
+| Binary Agent độc hại | Release được ký bằng key Ed25519 do release pipeline giữ, không bao giờ do Control Plane giữ; installer và các Agent đã cài xác minh chữ ký với public key đã pin; giữ binary trước đó để rollback |
+| Agent bị chiếm quyền (thực thi code trong process Agent) | Không thể ngăn chặn, chỉ có thể khoanh vùng: qua Docker, Agent tương đương root trên VPS của chính nó. Chứng chỉ riêng cho từng server; Agent không bao giờ nhận secret của server khác; thu hồi; service user không phải root với systemd sandboxing; không có port lắng nghe (12.4) |
+| Chứng chỉ Agent hết hạn | Tự động gia hạn ở 2/3 thời hạn 30 ngày (MVP); nếu không thì đăng ký lại bằng token dùng một lần mới |
+| Credential SSH bị đánh cắp (P1) | Envelope encryption; user deployment riêng không phải root; xoay vòng key |
+| Chứng chỉ Agent bị đánh cắp | Chứng chỉ 30 ngày; kiểm tra thu hồi ở mọi kết nối; private key được tạo và giữ trên VPS |
+| Git repository hoặc Dockerfile độc hại | Chỉ build trên builder server; timeout và giới hạn tài nguyên khi build; không có secret production khi build |
+| Cấu hình Compose độc hại | Cả Control Plane và Agent đều kiểm tra chính sách; cần phê duyệt tường minh cho các tùy chọn nguy hiểm |
+| Thực thi container trái phép | Container exec là quyền được cấp riêng, có audit (P1) |
+| Truy cập dữ liệu chéo organization | Giới hạn `organization_id` trong mọi truy vấn; kiểm tra phân quyền theo từng resource |
+| Rò rỉ secret qua log | Che giá trị trong log; API liệt kê không bao giờ trả secret; không dump toàn bộ environment |
+| VPS bị chiếm quyền | Danh tính Agent giới hạn trong một server; Agent không bao giờ nhận secret của server khác; thu hồi |
+| Message Agent bị replay hoặc giả mạo | mTLS; message ID và idempotency key; kiểm tra timestamp |
+| Cross-site WebSocket hijacking | Kiểm tra `Origin` khi handshake WebSocket; session đã xác thực |
 
-## 12.2. Authentication
+## 12.2. Xác thực
 
-- Secure password hashing using Argon2id.
-- Secure session cookies.
-- CSRF protection for cookie-based sessions.
-- Rate limiting.
-- Login attempt throttling.
-- Session expiration.
-- Session revocation.
-- First administrator created through a one-time setup flow; no default credentials.
-- Optional TOTP MFA.
+- Hash mật khẩu an toàn bằng Argon2id.
+- Session cookie an toàn.
+- Chống CSRF cho session dựa trên cookie.
+- Giới hạn tốc độ.
+- Hạn chế số lần thử đăng nhập.
+- Session hết hạn.
+- Thu hồi session.
+- Administrator đầu tiên được tạo qua luồng setup một lần; không có credential mặc định.
+- MFA TOTP tùy chọn.
 
-OIDC can be added after the core authentication flow.
+OIDC có thể thêm sau khi xong luồng xác thực cốt lõi.
 
-## 12.3. Authorization
+## 12.3. Phân quyền
 
-Initial roles:
+Các vai trò ban đầu:
 
-| Role | Permissions |
+| Vai trò | Quyền |
 |---|---|
-| Owner | Full organization control |
-| Admin | Manage servers, projects, users |
-| Developer | Manage assigned applications and deploy them (deploying to protected environments requires an explicit binding, P1) |
-| Operator | Restart, stop, start, and view logs of applications; cannot change configuration or deploy |
-| Viewer | Read-only access |
+| Owner | Toàn quyền với organization |
+| Admin | Quản lý server, project, user |
+| Developer | Quản lý và deploy các ứng dụng được giao (deploy lên environment được bảo vệ cần binding tường minh, P1) |
+| Operator | Restart, stop, start và xem log ứng dụng; không đổi cấu hình hay deploy được |
+| Viewer | Chỉ đọc |
 
-Authorization must support resource-level permissions:
+Phân quyền phải hỗ trợ quyền theo từng resource:
 
 - Organization.
 - Project.
@@ -2110,158 +2110,158 @@ Authorization must support resource-level permissions:
 - Server.
 - Deployment.
 
-Never rely on frontend visibility for access control.
+Không bao giờ dựa vào việc ẩn/hiện trên frontend để kiểm soát truy cập.
 
-Backend authorization is mandatory for every resource and operation.
+Phân quyền ở backend là bắt buộc cho mọi resource và operation.
 
-MVP: organization roles plus project-level role bindings. P1: team bindings, environment- and server-level bindings, and protected environments.
+MVP: vai trò organization cộng với role binding theo project. P1: binding theo team, binding theo environment và server, và environment được bảo vệ.
 
-## 12.4. Agent Security
+## 12.4. Bảo mật Agent
 
-- Unique identity per Agent.
+- Danh tính riêng cho mỗi Agent.
 - Mutual TLS.
-- Certificate revocation.
-- Certificate renewal (MVP): automatic at two thirds of the 30-day lifetime through `/agent/v1/renew`.
-- One-time registration tokens.
-- Strict message validation.
-- Operation allowlist.
-- Operation timeout.
-- Rate limiting.
-- Replay protection.
-- Bounded output.
-- Version validation.
-- Local policy enforcement independent of the Control Plane.
-- Private key generated on the VPS; certificates valid for 30 days.
-- Signed binaries (MVP): Agent releases are signed with an Ed25519 key held by the release pipeline, never by the Control Plane. The installer verifies the signature before installing or upgrading and stops if verification fails.
-- Self-update with rollback (P1): the Agent verifies the signature against the public key pinned at installation, keeps the previous binary, and rolls back automatically if the new version does not reconnect and pass its health check within 5 minutes.
+- Thu hồi chứng chỉ.
+- Gia hạn chứng chỉ (MVP): tự động ở 2/3 thời hạn 30 ngày qua `/agent/v1/renew`.
+- Registration token dùng một lần.
+- Kiểm tra message chặt chẽ.
+- Allowlist operation.
+- Timeout operation.
+- Giới hạn tốc độ.
+- Chống replay.
+- Giới hạn kích thước output.
+- Kiểm tra phiên bản.
+- Thực thi chính sách cục bộ độc lập với Control Plane.
+- Private key được tạo trên VPS; chứng chỉ có hiệu lực 30 ngày.
+- Binary có chữ ký (MVP): release Agent được ký bằng key Ed25519 do release pipeline giữ, không bao giờ do Control Plane giữ. Installer xác minh chữ ký trước khi cài hoặc nâng cấp và dừng lại nếu xác minh thất bại.
+- Tự cập nhật có rollback (P1): Agent xác minh chữ ký với public key đã pin lúc cài, giữ binary trước đó, và tự rollback nếu phiên bản mới không kết nối lại và qua health check trong 5 phút.
 
-The Agent must not expose an arbitrary command execution API or listen on any network port. Because it uses the Docker socket, the Agent is root-equivalent on its VPS.
+Agent không được để lộ API thực thi lệnh tùy ý hay lắng nghe trên bất kỳ port mạng nào. Vì dùng Docker socket, Agent tương đương root trên VPS của nó.
 
-### Agent privilege isolation
+### Cô lập đặc quyền của Agent
 
-Two different threats must be kept apart:
+Phải tách biệt hai mối đe dọa khác nhau:
 
-- **Compromised Control Plane.** The Agent's operation allowlist and local policy reject everything outside the allowed operations and container options. A compromised Control Plane cannot run arbitrary commands or start privileged containers through the Agent.
-- **Compromised Agent process**, for example through a remote code execution bug in the Agent. The Agent holds the Docker socket, so on its own VPS it is effectively root: it can start a privileged container itself. This cannot be prevented, only contained to that one VPS.
+- **Control Plane bị chiếm quyền.** Allowlist operation và chính sách cục bộ của Agent từ chối mọi thứ nằm ngoài các operation và tùy chọn container được phép. Control Plane bị chiếm quyền không thể chạy lệnh tùy ý hay khởi động container privileged thông qua Agent.
+- **Process Agent bị chiếm quyền**, ví dụ qua lỗi remote code execution trong Agent. Agent giữ Docker socket, nên trên VPS của nó thực chất là root: nó có thể tự khởi động container privileged. Điều này không thể ngăn chặn, chỉ có thể khoanh vùng trong đúng VPS đó.
 
-Containment measures (MVP):
+Biện pháp khoanh vùng (MVP):
 
-- The Agent runs as a dedicated non-root system user (`unified-agent`) in the `docker` group. This does not limit what the Agent can do through Docker, but a bug outside the Docker code paths does not directly give root, and the Agent process cannot write to its root-owned binary or local policy file without going through Docker.
-- The systemd unit applies sandboxing: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ReadWritePaths=/var/lib/unified-agent`, `CapabilityBoundingSet=` (no capabilities), and `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`.
-- The state directory `/var/lib/unified-agent` (private key, certificates, Traefik dynamic configuration) has mode 0700; the private key file has mode 0600.
-- Each Agent has its own certificate and never receives credentials or secrets of other servers.
-- Revoking an Agent closes its live connection and rejects every later connection attempt.
+- Agent chạy dưới một system user riêng không phải root (`unified-agent`) thuộc nhóm `docker`. Điều này không giới hạn những gì Agent làm được qua Docker, nhưng một lỗi nằm ngoài code path Docker không trực tiếp cho quyền root, và process Agent không thể ghi vào binary hay file chính sách cục bộ thuộc sở hữu root nếu không đi qua Docker.
+- Unit systemd áp dụng sandboxing: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ReadWritePaths=/var/lib/unified-agent`, `CapabilityBoundingSet=` (không capability nào), và `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`.
+- Thư mục state `/var/lib/unified-agent` (private key, chứng chỉ, cấu hình động Traefik) có mode 0700; file private key có mode 0600.
+- Mỗi Agent có chứng chỉ riêng và không bao giờ nhận credential hay secret của server khác.
+- Thu hồi Agent sẽ đóng kết nối đang hoạt động của nó và từ chối mọi lần kết nối sau đó.
 
-Later: support rootless Docker, to reduce what a compromised Agent can reach.
+Về sau: hỗ trợ rootless Docker để giảm phạm vi mà Agent bị chiếm quyền có thể chạm tới.
 
-## 12.5. SSH Security (P1)
+## 12.5. Bảo mật SSH (P1)
 
-- Validate SSH host keys (trust on first use with fingerprint confirmation; block on mismatch).
-- Support dedicated deployment users.
-- Encrypt private keys at rest.
-- Never log credentials.
-- Document that Docker access is root-equivalent; restricted sudo rules do not limit it.
-- Avoid root login.
-- Support key rotation.
-- Apply SSH connection timeouts.
+- Xác thực SSH host key (tin tưởng ở lần đầu kèm xác nhận fingerprint; chặn khi không khớp).
+- Hỗ trợ user deployment riêng.
+- Mã hóa private key khi lưu.
+- Không bao giờ log credential.
+- Ghi rõ trong tài liệu rằng quyền truy cập Docker tương đương root; quy tắc sudo hạn chế không giới hạn được điều này.
+- Tránh đăng nhập bằng root.
+- Hỗ trợ xoay vòng key.
+- Áp dụng timeout cho kết nối SSH.
 
-## 12.6. Docker Security
+## 12.6. Bảo mật Docker
 
-Important principle:
+Nguyên tắc quan trọng:
 
-**Access to the Docker daemon is effectively privileged access to the host.**
+**Quyền truy cập Docker daemon thực chất là quyền truy cập đặc quyền vào host.**
 
-Therefore:
+Do đó:
 
-- Never expose Docker TCP 2375 publicly.
-- Restrict Docker socket access.
-- Say it plainly: installing the Agent grants it root-equivalent control of the VPS through the Docker socket. The installation documentation states this, and the "Add server" screen shows the warning next to the install command.
-- In Agent mode, the Agent is the only Unified Server component that accesses the local Docker socket (Traefik uses the file provider). SSH mode necessarily gives the deployment user Docker access.
-- The Agent enforces a local policy file (root-owned, not modifiable by the Control Plane) that rejects privileged containers, host networking, host PID/IPC, Docker socket mounts, and host bind mounts outside an allowlist.
-- Validate privileged mode.
-- Validate host mounts.
-- Restrict Docker socket mounts.
-- Apply resource limits.
-- Do not trust Compose files from untrusted repositories.
-- Require elevated approval for dangerous configurations.
+- Không bao giờ public Docker TCP 2375.
+- Hạn chế quyền truy cập Docker socket.
+- Nói thẳng: cài Agent đồng nghĩa với trao cho nó quyền điều khiển tương đương root trên VPS qua Docker socket. Tài liệu cài đặt nêu rõ điều này, và màn hình "Add server" hiển thị cảnh báo ngay cạnh lệnh cài đặt.
+- Ở chế độ Agent, Agent là thành phần duy nhất của Unified Server truy cập Docker socket cục bộ (Traefik dùng file provider). Chế độ SSH buộc phải cho user deployment quyền truy cập Docker.
+- Agent thực thi một file chính sách cục bộ (thuộc sở hữu root, Control Plane không sửa được) từ chối container privileged, host networking, host PID/IPC, mount Docker socket, và bind mount host nằm ngoài allowlist.
+- Kiểm tra chế độ privileged.
+- Kiểm tra mount host.
+- Hạn chế mount Docker socket.
+- Áp dụng giới hạn tài nguyên.
+- Không tin tưởng file Compose từ repository không tin cậy.
+- Yêu cầu phê duyệt cấp cao cho các cấu hình nguy hiểm.
 
-## 12.7. Build Security
+## 12.7. Bảo mật build
 
-Building an arbitrary repository is equivalent to executing untrusted code.
+Build một repository tùy ý tương đương với thực thi code không tin cậy.
 
-Requirements:
+Yêu cầu:
 
-- Isolated build environment.
-- Restricted network access where practical.
-- Build timeouts.
-- Resource limits.
-- No access to production secrets during build.
-- BuildKit secret mounts for authorized build secrets.
-- Registry credentials scoped to required repositories.
-- Image digest tracking.
-- Optional vulnerability scanning in later releases.
+- Môi trường build cô lập.
+- Hạn chế truy cập mạng khi khả thi.
+- Timeout build.
+- Giới hạn tài nguyên.
+- Không truy cập secret production khi build.
+- BuildKit secret mount cho các build secret được phép.
+- Credential registry giới hạn trong các repository cần thiết.
+- Theo dõi image digest.
+- Quét lỗ hổng tùy chọn ở các bản phát hành sau.
 
 ## 12.8. Audit
 
-Record:
+Ghi lại:
 
-- User login.
-- Server registration.
-- Agent installation and revocation.
-- Credential changes.
-- Environment variable changes.
-- Deployment creation.
-- Deployment cancellation.
+- Đăng nhập của user.
+- Đăng ký server.
+- Cài đặt và thu hồi Agent.
+- Thay đổi credential.
+- Thay đổi biến môi trường.
+- Tạo deployment.
+- Hủy deployment.
 - Rollback.
-- Container operations.
-- Permission changes.
-- Domain changes.
+- Thao tác trên container.
+- Thay đổi quyền.
+- Thay đổi domain.
 
-Audit records are append-only: the application's database role has only INSERT and SELECT privileges on `audit_events`.
+Bản ghi audit chỉ được thêm (append-only): database role của ứng dụng chỉ có quyền INSERT và SELECT trên `audit_events`.
 
-## 12.9. Web and API Security
+## 12.9. Bảo mật web và API
 
-- Validate the `Origin` header on WebSocket handshakes.
-- Content Security Policy, secure and SameSite cookies, HSTS.
-- Re-authorize active WebSocket subscriptions when permissions change; close connections when a session is revoked.
-- API tokens (P1) are stored hashed, scoped, and expirable.
+- Kiểm tra header `Origin` khi handshake WebSocket.
+- Content Security Policy, cookie Secure và SameSite, HSTS.
+- Phân quyền lại các subscription WebSocket đang hoạt động khi quyền thay đổi; đóng kết nối khi session bị thu hồi.
+- API token (P1) được lưu dạng hash, có phạm vi và có thể hết hạn.
 
-## 12.10. Key Management and Recovery
+## 12.10. Quản lý key và khôi phục
 
-- The master encryption key is provided as a file mounted into the API and worker containers. The Agent CA private key is mounted only into the signer container; it is never in the API container or the database (external KMS or HSM in a later release).
-- Losing the master key makes all stored secrets unrecoverable. Losing the CA key requires re-registering every Agent.
-- The installation documentation must include a backup procedure covering PostgreSQL, the master key, and the CA key, stored separately from each other.
-- Master key rotation re-wraps data keys without re-encrypting every payload (envelope encryption).
+- Master encryption key được cung cấp dưới dạng file mount vào container API và worker. Private key của Agent CA chỉ được mount vào container signer; nó không bao giờ nằm trong container API hay database (KMS hoặc HSM bên ngoài ở bản phát hành sau).
+- Mất master key khiến mọi secret đã lưu không thể khôi phục. Mất CA key buộc phải đăng ký lại mọi Agent.
+- Tài liệu cài đặt phải có quy trình sao lưu gồm PostgreSQL, master key và CA key, lưu tách biệt với nhau.
+- Xoay vòng master key chỉ bọc lại (re-wrap) các data key mà không mã hóa lại mọi payload (envelope encryption).
 
-## 12.11. Operation Authorization
+## 12.11. Phân quyền operation
 
-Every operation sent to an Agent passes through one authorization layer in the Control Plane before dispatch, whether a user, an API token, a Git webhook, or an automation triggered it. Nothing reaches an Agent without it.
+Mọi operation gửi tới Agent đều đi qua một lớp phân quyền duy nhất trong Control Plane trước khi được gửi đi, bất kể do user, API token, Git webhook hay tự động hóa kích hoạt. Không gì tới được Agent mà không qua lớp này.
 
-Checks, in order:
+Các bước kiểm tra, theo thứ tự:
 
-1. **Allowlist:** the operation type exists in the protocol (7.4). There is no generic command operation.
-2. **Policy:** the principal may perform this operation type on this environment and server (see the policy model below).
-3. **Payload validation:** the payload matches the versioned schema of its operation type, and container options pass the deployment policy (8.1, 12.6).
-4. **Idempotency:** the operation carries a unique ID and an idempotency key (7.6).
-5. **Approval policy:** operations that require approval wait for it (P2).
+1. **Allowlist:** loại operation tồn tại trong protocol (7.4). Không có operation chạy lệnh chung chung.
+2. **Policy:** principal được phép thực hiện loại operation này trên environment và server này (xem mô hình chính sách bên dưới).
+3. **Kiểm tra payload:** payload khớp với schema có phiên bản của loại operation, và các tùy chọn container qua được chính sách deployment (8.1, 12.6).
+4. **Idempotency:** operation mang một ID duy nhất và một idempotency key (7.6).
+5. **Chính sách phê duyệt:** các operation cần phê duyệt phải chờ được phê duyệt (P2).
 
-The Agent repeats checks 1 and 3 on its own before executing (12.4, 12.6).
+Agent tự lặp lại bước 1 và 3 trước khi thực thi (12.4, 12.6).
 
-Policy model: a decision is a function of (principal, operation type, environment, server). Each operation type maps to a permission action, for example `deployment.create` or `service.restart`.
+Mô hình chính sách: một quyết định là hàm của (principal, loại operation, environment, server). Mỗi loại operation ánh xạ tới một permission action, ví dụ `deployment.create` hoặc `service.restart`.
 
-| Release | Policy dimensions enforced |
+| Bản phát hành | Các chiều chính sách được thực thi |
 |---|---|
-| MVP | Operation type × organization role and project role binding |
-| P1 | Environment- and server-level bindings; protected environments, where only explicitly bound roles may deploy |
-| P2 | Approval rules per operation type and environment, for example a second person for Production deployments |
+| MVP | Loại operation × vai trò organization và role binding theo project |
+| P1 | Binding theo environment và server; environment được bảo vệ, nơi chỉ các vai trò được bind tường minh mới được deploy |
+| P2 | Quy tắc phê duyệt theo loại operation và environment, ví dụ cần người thứ hai cho deployment Production |
 
-Non-human triggers are checked too: a Git webhook can only deploy to environments that enable auto-deploy and is recorded with trigger type `GIT_WEBHOOK`; API tokens are limited to their scopes (P1).
+Các trigger không phải con người cũng bị kiểm tra: Git webhook chỉ deploy được lên environment có bật auto-deploy và được ghi lại với trigger type `GIT_WEBHOOK`; API token bị giới hạn trong phạm vi của chúng (P1).
 
 ---
 
-# 13. Frontend Information Architecture
+# 13. Kiến trúc thông tin frontend
 
-## 13.1. Main Navigation
+## 13.1. Điều hướng chính
 
 ```text
 Unified Server
@@ -2306,20 +2306,20 @@ Unified Server
 
 ## 13.2. Dashboard
 
-Show:
+Hiển thị:
 
-- Total VPS.
-- Online VPS.
-- Offline VPS.
-- Total applications.
-- Running containers.
-- Failed deployments.
-- Recent deployments.
-- Recent infrastructure events.
+- Tổng số VPS.
+- VPS online.
+- VPS offline.
+- Tổng số ứng dụng.
+- Container đang chạy.
+- Deployment thất bại.
+- Deployment gần đây.
+- Event hạ tầng gần đây.
 
-## 13.3. Application Detail
+## 13.3. Chi tiết ứng dụng
 
-Tabs:
+Các tab:
 
 - Overview.
 - Deployments.
@@ -2329,38 +2329,38 @@ Tabs:
 - Environment.
 - Settings.
 
-## 13.4. Deployment Detail
+## 13.4. Chi tiết deployment
 
-Show:
+Hiển thị:
 
-- Deployment status.
+- Trạng thái deployment.
 - Git commit.
 - Image digest.
-- Build logs.
-- Target VPS list.
-- Per-target execution status.
-- Health check result.
-- Error details.
-- Rollback action.
+- Log build.
+- Danh sách VPS target.
+- Trạng thái thực thi theo từng target.
+- Kết quả health check.
+- Chi tiết lỗi.
+- Thao tác rollback.
 
-## 13.5. Server Detail
+## 13.5. Chi tiết server
 
-Show:
+Hiển thị:
 
-- Hostname and IP.
-- Connection mode.
-- Agent status.
+- Hostname và IP.
+- Chế độ kết nối.
+- Trạng thái Agent.
 - CPU / RAM / Disk.
-- Docker version.
-- Running containers.
-- Applications hosted on this server.
-- Recent operations.
+- Phiên bản Docker.
+- Container đang chạy.
+- Các ứng dụng chạy trên server này.
+- Các operation gần đây.
 
 ---
 
-# 14. Repository Structure
+# 14. Cấu trúc repository
 
-Use a monorepo.
+Dùng monorepo.
 
 ```text
 unified-server/
@@ -2452,21 +2452,21 @@ unified-server/
 +-- README.md
 ```
 
-Keep modules inside one Go application initially.
+Ban đầu giữ các module bên trong một ứng dụng Go duy nhất.
 
-Use a single Go module at the repository root (covering `apps/api`, `agent`, and `packages/protocol`) and pnpm workspaces for TypeScript packages.
+Dùng một Go module duy nhất ở gốc repository (bao gồm `apps/api`, `agent` và `packages/protocol`) và pnpm workspaces cho các package TypeScript.
 
-Separate API and worker processes can use the same compiled codebase and database.
+Process API và worker riêng biệt có thể dùng chung codebase đã biên dịch và database.
 
 ---
 
-# 15. Deployment Architecture
+# 15. Kiến trúc triển khai
 
-## 15.1. Control Plane Installation
+## 15.1. Cài đặt Control Plane
 
-The platform itself should be installable with Docker Compose.
+Bản thân nền tảng nên cài được bằng Docker Compose.
 
-Initial services:
+Các service ban đầu:
 
 ```text
 Control Plane VPS
@@ -2488,15 +2488,15 @@ Control Plane VPS
 +-- Optional object storage
 ```
 
-The API and worker may be separate processes but should share the same codebase and domain modules.
+API và worker có thể là các process riêng nhưng nên dùng chung codebase và các module miền.
 
-Do not require users to install Redis or a message broker for the initial deployment.
+Không bắt người dùng cài Redis hay message broker cho lần triển khai đầu tiên.
 
-The master encryption key is mounted into `unified-api` and `unified-worker`, and the Agent CA key only into `unified-signer`, as files from the host. Neither is stored in the database or written into the Compose file (section 12.10).
+Master encryption key được mount vào `unified-api` và `unified-worker`, còn Agent CA key chỉ mount vào `unified-signer`, dưới dạng file từ host. Không key nào được lưu trong database hay ghi vào file Compose (mục 12.10).
 
-## 15.2. Managed VPS Installation
+## 15.2. Cài đặt trên VPS được quản lý
 
-Agent mode:
+Chế độ Agent:
 
 ```text
 Managed VPS
@@ -2512,7 +2512,7 @@ Managed VPS
 +-- Application Containers
 ```
 
-Agentless mode (P1):
+Chế độ agentless (P1):
 
 ```text
 Managed VPS
@@ -2526,50 +2526,50 @@ Managed VPS
 +-- Application Containers
 ```
 
-## 15.3. Agent Installation (Native Binary + systemd)
+## 15.3. Cài đặt Agent (binary native + systemd)
 
-The Agent is a single static Go binary installed directly on the VPS and supervised by systemd. It is not distributed as a container image:
+Agent là một binary Go tĩnh duy nhất, cài trực tiếp trên VPS và được systemd giám sát. Agent không được phân phối dưới dạng container image vì:
 
-- The Agent manages Docker itself. Inside a container it would stop whenever the Docker daemon restarts or is upgraded, and it could not report that Docker is down.
-- systemd provides restart on failure, the sandboxing required by section 12.4, and logs in journald.
-- A static binary has no runtime dependencies on the VPS.
+- Agent tự quản lý Docker. Nếu chạy trong container, nó sẽ dừng mỗi khi Docker daemon restart hoặc được nâng cấp, và không thể báo cáo rằng Docker đang ngừng.
+- systemd cung cấp restart khi lỗi, sandboxing theo yêu cầu ở mục 12.4, và log trong journald.
+- Binary tĩnh không có phụ thuộc runtime nào trên VPS.
 
-Requirements: Linux with systemd (Ubuntu 22.04/24.04, Debian 12; RHEL-compatible 9 best effort), amd64 or arm64, Docker Engine 24+ with the Compose plugin. Distributions without systemd (for example Alpine with OpenRC) are not supported in the MVP.
+Yêu cầu: Linux có systemd (Ubuntu 22.04/24.04, Debian 12; RHEL-compatible 9 ở mức cố gắng), amd64 hoặc arm64, Docker Engine 24+ với plugin Compose. Các bản phân phối không có systemd (ví dụ Alpine với OpenRC) không được hỗ trợ trong MVP.
 
-### File layout
+### Bố cục file
 
-| Path | Owner and mode | Content |
+| Đường dẫn | Owner và mode | Nội dung |
 |---|---|---|
-| `/usr/local/bin/unified-agent` | root:root 0755 | Agent binary |
-| `/etc/unified-agent/agent.yaml` | root:unified-agent 0640 | Control Plane URL and CA certificate fingerprint |
-| `/etc/unified-agent/policy.yaml` | root:root 0644 | Local deployment policy (12.6); the Agent can read but not modify it |
-| `/var/lib/unified-agent/` | unified-agent 0700 | Private key (0600), certificate, CA certificate, recent operation IDs, Traefik dynamic configuration |
-| `/etc/systemd/system/unified-agent.service` | root:root 0644 | systemd unit |
+| `/usr/local/bin/unified-agent` | root:root 0755 | Binary Agent |
+| `/etc/unified-agent/agent.yaml` | root:unified-agent 0640 | URL Control Plane và fingerprint chứng chỉ CA |
+| `/etc/unified-agent/policy.yaml` | root:root 0644 | Chính sách deployment cục bộ (12.6); Agent đọc được nhưng không sửa được |
+| `/var/lib/unified-agent/` | unified-agent 0700 | Private key (0600), chứng chỉ, chứng chỉ CA, ID các operation gần đây, cấu hình động Traefik |
+| `/etc/systemd/system/unified-agent.service` | root:root 0644 | Unit systemd |
 
-### Installation flow
+### Luồng cài đặt
 
-1. An administrator clicks "Add server". The dashboard shows the install command, with a one-time registration token valid for 1 hour, and the Docker privilege warning (12.6).
-2. The administrator runs the command on the VPS:
+1. Administrator bấm "Add server". Dashboard hiển thị lệnh cài đặt kèm registration token dùng một lần có hiệu lực 1 giờ, và cảnh báo về đặc quyền Docker (12.6).
+2. Administrator chạy lệnh trên VPS:
 
    ```sh
    curl -fsSL https://<control-plane>/agent/v1/install.sh | sudo UNIFIED_TOKEN=<token> sh
    ```
 
-   The token is single-use and expires, so it is harmless once the installation has finished, even though it remains in the shell history.
-3. The install script:
-   - checks systemd, the architecture, and the Docker Engine version;
-   - creates the system user `unified-agent` (no login shell, no home directory) and adds it to the `docker` group;
-   - downloads the binary and its signature for the architecture from the Control Plane, and verifies the Ed25519 signature against the release public key embedded in the script; the installation stops if verification fails;
-   - writes `agent.yaml`, `policy.yaml`, and the systemd unit;
-   - runs `unified-agent register` as `unified-agent`: the Agent generates its private key and CSR locally and exchanges them, with the token, for a certificate;
-   - enables and starts the service.
-4. The Agent connects to the Control Plane and the server becomes ONLINE.
+   Token chỉ dùng một lần và có hạn, nên vô hại sau khi cài xong, dù nó vẫn còn trong shell history.
+3. Script cài đặt:
+   - kiểm tra systemd, kiến trúc và phiên bản Docker Engine;
+   - tạo system user `unified-agent` (không login shell, không home directory) và thêm vào nhóm `docker`;
+   - tải binary và chữ ký cho kiến trúc tương ứng từ Control Plane, và xác minh chữ ký Ed25519 với release public key nhúng trong script; quá trình cài dừng lại nếu xác minh thất bại;
+   - ghi `agent.yaml`, `policy.yaml` và unit systemd;
+   - chạy `unified-agent register` dưới user `unified-agent`: Agent tự tạo private key và CSR tại chỗ, rồi đổi chúng cùng token lấy chứng chỉ;
+   - enable và khởi động service.
+4. Agent kết nối tới Control Plane và server chuyển sang ONLINE.
 
-The VPS only needs outbound HTTPS to the Control Plane, which serves both the install script and the binaries. The binaries always match the Control Plane's version.
+VPS chỉ cần HTTPS outbound tới Control Plane, nơi phục vụ cả script cài đặt lẫn binary. Binary luôn khớp với phiên bản của Control Plane.
 
-The Control Plane only distributes binaries; it cannot sign them. Because the install script is itself served by the Control Plane, the documentation publishes the release public key fingerprint so that administrators can check the script before running it. Installed Agents pin the key, so later upgrades stay verifiable even if the Control Plane is compromised.
+Control Plane chỉ phân phối binary; nó không thể ký binary. Vì bản thân script cài đặt do Control Plane phục vụ, tài liệu công bố fingerprint của release public key để administrator kiểm tra script trước khi chạy. Agent đã cài sẽ pin key này, nên các lần nâng cấp sau vẫn xác minh được ngay cả khi Control Plane bị chiếm quyền.
 
-### systemd unit
+### Unit systemd
 
 ```ini
 [Unit]
@@ -2598,266 +2598,287 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 WantedBy=multi-user.target
 ```
 
-The unit uses `After=docker.service` without `Requires=`: when Docker stops, the Agent keeps running and reports that the Docker daemon is unavailable.
+Unit dùng `After=docker.service` mà không có `Requires=`: khi Docker dừng, Agent vẫn chạy và báo cáo rằng Docker daemon không khả dụng.
 
-### Operations
+### Vận hành
 
-- **Logs:** `journalctl -u unified-agent`.
-- **Upgrade:** MVP: run the install script again with `--upgrade`; it verifies the signature, keeps the Agent's identity, keeps the previous binary, replaces the binary, and restarts the service. `--rollback` restores the previous binary. P1: signed self-update with automatic rollback (12.4).
-- **Uninstall:** the install script with `--uninstall` stops the service and removes the unit, binary, configuration, state, and user. Uninstalling does not revoke the Agent; the administrator also revokes it in the dashboard.
+- **Log:** `journalctl -u unified-agent`.
+- **Nâng cấp:** MVP: chạy lại script cài đặt với `--upgrade`; script xác minh chữ ký, giữ danh tính của Agent, giữ binary trước đó, thay binary và restart service. `--rollback` khôi phục binary trước đó. P1: tự cập nhật có chữ ký với rollback tự động (12.4).
+- **Gỡ cài đặt:** script cài đặt với `--uninstall` dừng service và xóa unit, binary, cấu hình, state và user. Gỡ cài đặt không thu hồi Agent; administrator cần thu hồi thêm trên dashboard.
 
-### Local development
+### Phát triển cục bộ
 
-Docker Desktop cannot easily run systemd. For day-to-day development, run `unified-agent run` in the foreground in a Linux container on the Compose network, with the Docker socket mounted. Test the real install script and systemd unit on a Linux VM (for example Multipass or Lima) before each release.
+Docker Desktop khó chạy systemd. Khi phát triển hằng ngày, chạy `unified-agent run` ở foreground trong một container Linux trên Compose network, có mount Docker socket. Kiểm thử script cài đặt và unit systemd thật trên một VM Linux (ví dụ Multipass hoặc Lima) trước mỗi bản phát hành.
 
 ---
 
-# 16. MVP Roadmap
+# 16. Roadmap MVP
 
-Phases are vertical slices: each phase ends with a working, demonstrable workflow. Phases 0–3 form the MVP and deliver every P0 module (section 2.1). Phase 4 completes the first production release (P1).
+Các phase là các lát cắt dọc (vertical slice): mỗi phase kết thúc bằng một luồng công việc chạy được và demo được. Phase 0–3 tạo thành MVP và hoàn thành mọi module P0 (mục 2.1). Phase 4 hoàn thiện bản production đầu tiên (P1).
 
-## Phase 0 — Foundation and Security Baseline
+## Phase 0 — Nền tảng và Security Baseline
 
-Deliverables:
+Sản phẩm bàn giao:
 
-- Monorepo, Go backend, React frontend.
-- PostgreSQL with migrations; River job queue.
-- One-time setup flow for the first administrator.
-- Authentication: Argon2id, sessions, CSRF protection, login throttling.
-- Default organization; organization roles and project-level role bindings.
-- Envelope encryption service with the master key outside PostgreSQL.
-- Append-only audit log.
-- Docker Compose installation.
-- Basic CI pipeline.
+- Monorepo, backend Go, frontend React.
+- PostgreSQL với migration; job queue River.
+- Luồng setup một lần cho administrator đầu tiên.
+- Xác thực: Argon2id, session, chống CSRF, hạn chế số lần đăng nhập.
+- Organization mặc định; vai trò organization và role binding theo project.
+- Dịch vụ envelope encryption với master key nằm ngoài PostgreSQL.
+- Audit log chỉ thêm (append-only).
+- Cài đặt bằng Docker Compose.
+- CI pipeline cơ bản.
 
-Acceptance:
+Tiêu chí nghiệm thu:
 
-- User can install the Control Plane and create the first administrator without default credentials.
-- User can login and create a project.
-- Stored secrets are encrypted; plaintext never appears in the database or in logs.
-- Login and project creation appear in the audit log.
+- Người dùng cài được Control Plane và tạo administrator đầu tiên mà không có credential mặc định.
+- Người dùng đăng nhập và tạo được project.
+- Secret đã lưu được mã hóa; plaintext không bao giờ xuất hiện trong database hay log.
+- Đăng nhập và tạo project xuất hiện trong audit log.
 
-## Phase 1 — First Deployment (vertical slice of section 20)
+## Phase 1 — Deployment đầu tiên (lát cắt dọc của mục 20)
 
-Deliverables:
+Sản phẩm bàn giao:
 
-- Server inventory (create, list, update, delete servers).
-- Agent registration (one-time token, CSR, internal CA in the separate signer process), mTLS Agent Gateway, heartbeat, automatic certificate renewal, revocation.
-- Operation authorization layer (12.11): allowlist, policy by operation type and role, payload validation, idempotency.
-- Agent operation allowlist enforced from the first Agent release: unknown operation types are rejected.
-- Agent-side policy enforcement.
-- Agent installed natively as a non-root systemd service with sandboxing, through the install script and a signed binary that is verified before installation (12.4, 15.3); the install screen shows the Docker privilege warning (12.6).
-- Audit events for server registration and for Agent installation, registration, and revocation (12.8).
-- Docker runtime detection.
-- GitHub repository integration.
-- Dockerfile application and environment configuration, including secrets.
-- Build on a builder VPS with BuildKit; push to the bundled registry.
-- Deployment job, Agent operation protocol, deployment state machine, deployment logs.
-- Traefik on the target VPS (file provider); custom domain with an HTTP-01 certificate.
-- Health checks.
+- Server inventory (tạo, liệt kê, cập nhật, xóa server).
+- Đăng ký Agent (token dùng một lần, CSR, CA nội bộ trong process signer riêng), Agent Gateway mTLS, heartbeat, tự động gia hạn chứng chỉ, thu hồi.
+- Lớp phân quyền operation (12.11): allowlist, chính sách theo loại operation và vai trò, kiểm tra payload, idempotency.
+- Allowlist operation trên Agent được thực thi ngay từ bản Agent đầu tiên: loại operation không xác định bị từ chối.
+- Agent tự thực thi chính sách.
+- Agent được cài native dưới dạng systemd service không phải root có sandboxing, qua script cài đặt và binary có chữ ký được xác minh trước khi cài (12.4, 15.3); màn hình cài đặt hiển thị cảnh báo đặc quyền Docker (12.6).
+- Audit event cho đăng ký server và cho cài đặt, đăng ký, thu hồi Agent (12.8).
+- Phát hiện Docker runtime.
+- Tích hợp GitHub repository.
+- Cấu hình ứng dụng Dockerfile và environment, bao gồm secret.
+- Build trên VPS builder bằng BuildKit; push lên registry đi kèm.
+- Deployment job, protocol operation của Agent, state machine deployment, log deployment.
+- Health check.
 
-Acceptance:
+Tiêu chí nghiệm thu:
 
-- A Node.js application from a GitHub repository is online at a custom domain with HTTPS on one Agent-managed VPS.
-- The VPS opens no inbound port other than 80/443 for the application; the Agent opens none.
-- Build and deployment logs stream live.
-- A failing health check marks the deployment FAILED.
-- The Agent rejects an operation type that is not on its allowlist.
-- Agent certificates renew automatically before they expire (verified with a short test lifetime).
-- A revoked Agent cannot reconnect.
-- The installer refuses a binary whose signature does not verify.
-- The API container has no access to the CA private key.
+- Một ứng dụng Node.js từ GitHub repository được build và deploy lên một VPS do Agent quản lý, và qua health check.
+- Agent không mở port nào; container ứng dụng không publish host port.
+- Log build và deployment được stream live.
+- Health check thất bại đánh dấu deployment là FAILED.
+- Agent từ chối loại operation không có trong allowlist.
+- Chứng chỉ Agent tự gia hạn trước khi hết hạn (kiểm chứng bằng thời hạn ngắn khi test).
+- Agent đã bị thu hồi không thể kết nối lại.
+- Installer từ chối binary có chữ ký không hợp lệ.
+- Container API không truy cập được private key của CA.
 
-## Phase 2 — Multi-VPS, Compose, and Zero-downtime
+## Phase 1.5 — Network & Ingress
 
-Deliverables:
+Gom mọi thứ về network vào một phase. Chỉ cần Phase 1 deploy được container, nên làm song song được với phần GitHub và build của Phase 1.
 
-- Multiple deployment targets; ROLLING strategy for Dockerfile applications.
-- START_FIRST strategy (zero-downtime on a single VPS).
-- Compose applications on a single target, with policy validation.
-- Per-target execution status and PARTIALLY_SUCCEEDED handling.
-- Per-environment deployment lock; superseding of queued webhook deployments.
-- Git webhook auto-deploy.
-- DNS-01 certificates for multi-target domains.
-- Pre-deploy commands.
+Sản phẩm bàn giao:
 
-Acceptance:
+- Network do Agent quản lý cho từng environment (một network cho ứng dụng, một network ingress cho service có domain); ứng dụng trên cùng VPS bị cô lập với nhau (mục 10).
+- Pool địa chỉ cho network do Agent tạo; Agent chỉ sửa network có label của Unified Server.
+- Chính sách cục bộ chặn publish host port (Docker bỏ qua UFW; mục 12.6).
+- "Serve domains": Agent tự cài và giám sát Traefik theo phiên bản ghim trong binary Agent; báo xung đột nếu port 80/443 đã bị chiếm.
+- Traefik trên VPS target (file provider); domain tùy chỉnh với chứng chỉ HTTP-01; kiểm tra DNS trước khi xin chứng chỉ.
+- Tài liệu firewall và VPS sau NAT.
 
-- Three VPS are registered using the Agent, including one behind NAT with no inbound ports open.
-- A Dockerfile application rolls out to two VPS; a failing second target stops the rollout.
-- A single-VPS application is redeployed without dropped requests.
-- A multi-service Compose application is deployed to one VPS.
-- A Compose file with `privileged: true` or a Docker socket mount is rejected by the Control Plane, and also by the Agent when the Control Plane check is bypassed in a test.
+Tiêu chí nghiệm thu:
 
-## Phase 3 — Operations and Releases
+- Một ứng dụng Node.js từ GitHub repository chạy online tại domain tùy chỉnh có HTTPS trên một VPS do Agent quản lý.
+- VPS không mở port inbound nào ngoài 80/443 cho ứng dụng; Agent không mở port nào.
+- Một ứng dụng không kết nối được tới container của ứng dụng khác trên cùng VPS.
+- Service yêu cầu publish host port bị Control Plane từ chối, và cũng bị Agent từ chối khi bỏ qua bước kiểm tra của Control Plane.
 
-Deliverables:
+Network riêng giữa các VPS vẫn ngoài phạm vi MVP (mục 1.4).
 
-- Container listing, logs, and live metrics.
+## Phase 2 — Multi-VPS, Compose và zero-downtime
+
+Sản phẩm bàn giao:
+
+- Nhiều deployment target; chiến lược ROLLING cho ứng dụng Dockerfile.
+- Chiến lược START_FIRST (zero-downtime trên một VPS).
+- Ứng dụng Compose trên một target, có kiểm tra chính sách.
+- Trạng thái thực thi theo từng target và xử lý PARTIALLY_SUCCEEDED.
+- Khóa deployment theo environment; thay thế các deployment webhook đang chờ.
+- Tự động deploy qua Git webhook.
+- Chứng chỉ DNS-01 cho domain nhiều target.
+- Lệnh pre-deploy.
+
+Tiêu chí nghiệm thu:
+
+- Ba VPS được đăng ký bằng Agent, trong đó một VPS nằm sau NAT và không mở port inbound nào.
+- Một ứng dụng Dockerfile được rollout lên hai VPS; target thứ hai thất bại sẽ dừng rollout.
+- Ứng dụng trên một VPS được deploy lại mà không mất request nào.
+- Một ứng dụng Compose nhiều service được deploy lên một VPS.
+- File Compose có `privileged: true` hoặc mount Docker socket bị Control Plane từ chối, và cũng bị Agent từ chối khi bỏ qua bước kiểm tra của Control Plane trong test.
+
+## Phase 3 — Vận hành và release
+
+Sản phẩm bàn giao:
+
+- Liệt kê container, log và metric live.
 - Restart / stop / start / redeploy.
-- Release history and rollback; automatic rollback policy.
-- Live host metrics.
-- WebSocket events with authorization and `Origin` checks.
+- Lịch sử release và rollback; chính sách rollback tự động.
+- Metric host live.
+- Event WebSocket có phân quyền và kiểm tra `Origin`.
 
-Acceptance:
+Tiêu chí nghiệm thu:
 
-- Developer can operate an application without using SSH.
-- Developer can inspect runtime logs and live metrics.
-- Developer can roll back to a previous release; the rollback is recorded as a new deployment.
-- A Viewer cannot deploy, restart, or read secret values.
+- Developer vận hành được ứng dụng mà không cần SSH.
+- Developer xem được log runtime và metric live.
+- Developer rollback được về release trước; rollback được ghi lại như một deployment mới.
+- Viewer không thể deploy, restart hay đọc giá trị secret.
 
-## Phase 4 — First Production Release (P1)
+## Phase 4 — Bản production đầu tiên (P1)
 
-Deliverables:
+Sản phẩm bàn giao:
 
-- Teams; environment- and server-level permissions; protected environments.
-- API tokens for CI.
-- Agentless SSH mode.
-- Container exec (privileged, audited).
-- Metrics history and basic alerts.
-- Notifications.
-- Agent self-update with signature verification and automatic rollback.
-- Control Plane backup and restore procedure (database, master key, CA key).
-- Security hardening and documentation.
+- Team; phân quyền theo environment và server; environment được bảo vệ.
+- API token cho CI.
+- Chế độ SSH không cần agent.
+- Container exec (có đặc quyền, có audit).
+- Lịch sử metric và cảnh báo cơ bản.
+- Thông báo.
+- Agent tự cập nhật với xác minh chữ ký và rollback tự động.
+- Quy trình sao lưu và khôi phục Control Plane (database, master key, CA key).
+- Gia cố bảo mật và tài liệu.
 
-Acceptance:
+Tiêu chí nghiệm thu:
 
-- A CI pipeline deploys using a scoped API token.
-- Only authorized roles can deploy to a protected Production environment.
-- A server without the Agent can be deployed to over SSH.
-- The Control Plane can be restored on a new host from documented backups, and existing Agents reconnect without re-registration.
-
----
-
-# 17. MVP Definition of Done
-
-A release qualifies as MVP when Phases 0–3 are complete and the following workflow works end-to-end:
-
-1. Install Unified Server using Docker Compose.
-2. Create the first administrator through the setup flow (no default credentials).
-3. Register three VPS servers using the Agent, at least one of them behind NAT with no inbound ports open.
-4. Connect a GitHub repository.
-5. Create an application using Dockerfile.
-6. Create an application using Docker Compose.
-7. Configure Development and Production environments.
-8. Configure secrets and environment variables; secret values are masked in the UI and API.
-9. Build an image and push it to the bundled registry; the release records the image digest.
-10. Deploy the Dockerfile application to two VPS with the ROLLING strategy.
-11. Deploy the Compose application to one VPS.
-12. Serve an application on a custom domain with HTTPS.
-13. Redeploy an application with START_FIRST without downtime.
-14. Stream build and deployment logs.
-15. View application status, container status, and basic VPS metrics.
-16. Restart and redeploy applications.
-17. Roll back to a previous immutable release.
-18. Validate application health after deployment; a failed health check never results in SUCCEEDED.
-19. Reject a Compose file that requests privileged mode or mounts the Docker socket.
-20. Ensure unauthorized users cannot perform restricted operations.
-21. Ensure the Docker API is not exposed and the Agent opens no listening port.
-22. Show deployments, secret changes, and server registrations in the audit log.
+- CI pipeline deploy bằng API token có phạm vi.
+- Chỉ các vai trò được phép mới deploy được lên environment Production được bảo vệ.
+- Server không có Agent vẫn deploy được qua SSH.
+- Control Plane khôi phục được trên host mới từ các bản sao lưu theo tài liệu, và các Agent hiện có kết nối lại mà không cần đăng ký lại.
 
 ---
 
-# 18. Engineering Principles
+# 17. Definition of Done của MVP
 
-## 18.1. Architecture
+Một bản phát hành đạt chuẩn MVP khi Phase 0–3 hoàn tất và luồng công việc sau chạy được từ đầu đến cuối:
 
-- Modular monolith first.
-- Separate domain logic from transport and persistence.
-- Agent and SSH adapters implement the same execution interface.
-- Deployment engine must not depend on a specific connection mechanism.
-- Use interfaces at integration boundaries, not everywhere.
-- Keep database transactions short.
-- Use asynchronous jobs for long-running operations.
-
-## 18.2. Reliability
-
-- Idempotent jobs.
-- Explicit state machines.
-- Bounded retries.
-- Operation timeouts.
-- Deployment reconciliation.
-- Agent reconnect.
-- Graceful shutdown.
-- Structured logs.
-- Correlation IDs.
-
-## 18.3. Data Integrity
-
-- Immutable releases.
-- Image digest tracking.
-- Versioned configuration snapshots.
-- Audit records.
-- Database migrations.
-- Explicit cleanup policies.
-
-## 18.4. Performance
-
-- Pagination for resource lists.
-- WebSocket for realtime events.
-- Batch metric ingestion.
-- Log retention.
-- Avoid high-frequency PostgreSQL writes for raw metrics.
-- Use aggregation for historical metric views.
-
-## 18.5. Extensibility
-
-Future extension points:
-
-- Additional Git providers.
-- Additional OCI registries.
-- Additional reverse proxies.
-- Additional build executors.
-- Additional deployment strategies.
-- Additional server runtimes.
-- Optional Kubernetes integration in a future major version.
+1. Cài Unified Server bằng Docker Compose.
+2. Tạo administrator đầu tiên qua luồng setup (không có credential mặc định).
+3. Đăng ký ba VPS bằng Agent, ít nhất một VPS nằm sau NAT và không mở port inbound nào.
+4. Kết nối một GitHub repository.
+5. Tạo ứng dụng dùng Dockerfile.
+6. Tạo ứng dụng dùng Docker Compose.
+7. Cấu hình environment Development và Production.
+8. Cấu hình secret và biến môi trường; giá trị secret được che trong UI và API.
+9. Build image và push lên registry đi kèm; release ghi lại image digest.
+10. Deploy ứng dụng Dockerfile lên hai VPS bằng chiến lược ROLLING.
+11. Deploy ứng dụng Compose lên một VPS.
+12. Phục vụ ứng dụng trên domain tùy chỉnh có HTTPS.
+13. Deploy lại ứng dụng bằng START_FIRST mà không downtime.
+14. Stream log build và deployment.
+15. Xem trạng thái ứng dụng, trạng thái container và metric VPS cơ bản.
+16. Restart và deploy lại ứng dụng.
+17. Rollback về một release bất biến trước đó.
+18. Kiểm tra health ứng dụng sau khi deploy; health check thất bại không bao giờ cho ra SUCCEEDED.
+19. Từ chối file Compose yêu cầu chế độ privileged hoặc mount Docker socket.
+20. Bảo đảm user không có quyền không thể thực hiện các operation bị hạn chế.
+21. Bảo đảm Docker API không bị lộ và Agent không mở port lắng nghe nào.
+22. Hiển thị deployment, thay đổi secret và đăng ký server trong audit log.
 
 ---
 
-# 19. Product Differentiation
+# 18. Nguyên tắc kỹ thuật
 
-Unified Server should not attempt to replicate every feature in Termix, Portainer, Coolify, Dokploy, or Komodo.
+## 18.1. Kiến trúc
 
-"One Control Plane for deploying applications across multiple VPS" is not a differentiator on its own: Coolify and Dokploy already offer it, managing servers over SSH.
+- Ưu tiên modular monolith.
+- Tách logic miền khỏi tầng transport và persistence.
+- Adapter Agent và SSH cùng triển khai một interface thực thi.
+- Deployment engine không được phụ thuộc vào một cơ chế kết nối cụ thể.
+- Dùng interface ở các ranh giới tích hợp, không phải ở mọi nơi.
+- Giữ transaction database ngắn.
+- Dùng job bất đồng bộ cho các operation chạy lâu.
 
-## 19.1. Differentiators
+## 18.2. Độ tin cậy
 
-1. **Outbound-only Agent.** Servers behind NAT or strict firewalls can be managed without opening SSH or any other inbound port to the Control Plane. Agents authenticate with short-lived mTLS certificates.
-2. **Verifiable releases across independent VPS.** Every release is immutable and pinned by image digest. Rollouts track each target separately and roll across independent VPS without Docker Swarm.
-3. **Enforceable deployment policy.** Dangerous container options are rejected by both the Control Plane and the Agent, so a compromised Control Plane cannot silently deploy privileged containers.
-4. **Small footprint.** The complete Control Plane runs on 1 vCPU / 1 GB RAM (section 2.2).
-5. **Access control and audit in the open-source edition.** RBAC, resource-level permissions, and audit logs are not reserved for a paid tier.
+- Job idempotent.
+- State machine tường minh.
+- Retry có giới hạn.
+- Timeout cho operation.
+- Đối soát (reconciliation) deployment.
+- Agent kết nối lại.
+- Tắt êm (graceful shutdown).
+- Log có cấu trúc.
+- Correlation ID.
 
-The MVP must demonstrate differentiators 1–3 (section 17).
+## 18.3. Toàn vẹn dữ liệu
 
-## 19.2. Competitive Landscape (as of November 2026)
+- Release bất biến.
+- Theo dõi image digest.
+- Snapshot cấu hình có phiên bản.
+- Bản ghi audit.
+- Database migration.
+- Chính sách dọn dẹp tường minh.
 
-| Product | Overlap | Difference from Unified Server |
+## 18.4. Hiệu năng
+
+- Phân trang cho danh sách resource.
+- WebSocket cho event realtime.
+- Nạp metric theo lô.
+- Thời gian lưu log.
+- Tránh ghi PostgreSQL tần suất cao cho metric thô.
+- Dùng dữ liệu tổng hợp cho các view metric lịch sử.
+
+## 18.5. Khả năng mở rộng
+
+Các điểm mở rộng trong tương lai:
+
+- Thêm Git provider.
+- Thêm OCI registry.
+- Thêm reverse proxy.
+- Thêm build executor.
+- Thêm chiến lược deployment.
+- Thêm server runtime.
+- Tích hợp Kubernetes tùy chọn ở một phiên bản major trong tương lai.
+
+---
+
+# 19. Điểm khác biệt của sản phẩm
+
+Unified Server không nên cố sao chép mọi tính năng của Termix, Portainer, Coolify, Dokploy hay Komodo.
+
+Bản thân "một Control Plane để deploy ứng dụng lên nhiều VPS" không phải là điểm khác biệt: Coolify và Dokploy đã có, quản lý server qua SSH.
+
+## 19.1. Các điểm khác biệt
+
+1. **Agent chỉ kết nối outbound.** Server sau NAT hoặc firewall chặt vẫn quản lý được mà không cần mở SSH hay bất kỳ port inbound nào tới Control Plane. Agent xác thực bằng chứng chỉ mTLS ngắn hạn.
+2. **Release kiểm chứng được trên các VPS độc lập.** Mọi release đều bất biến và được pin bằng image digest. Rollout theo dõi riêng từng target và lần lượt đi qua các VPS độc lập mà không cần Docker Swarm.
+3. **Chính sách deployment thực thi được.** Các tùy chọn container nguy hiểm bị cả Control Plane lẫn Agent từ chối, nên Control Plane bị chiếm quyền không thể âm thầm deploy container privileged.
+4. **Tốn ít tài nguyên.** Toàn bộ Control Plane chạy trên 1 vCPU / 1 GB RAM (mục 2.2).
+5. **Phân quyền và audit có sẵn trong bản mã nguồn mở.** RBAC, phân quyền theo resource và audit log không bị giữ lại cho bản trả phí.
+
+MVP phải chứng minh được các điểm khác biệt 1–3 (mục 17).
+
+## 19.2. Bức tranh cạnh tranh (tính đến tháng 11/2026)
+
+| Sản phẩm | Phần trùng lặp | Khác biệt so với Unified Server |
 |---|---|---|
-| Coolify | Self-hosted PaaS, multi-server, Git deployments, rollbacks | Manages servers over SSH; documented minimum of 2 CPU / 2 GB RAM |
-| Dokploy | Self-hosted PaaS, remote servers, build servers, Traefik | Manages remote servers over SSH; custom roles and audit logs are Enterprise features |
-| Komodo | Build and deploy across many servers | Uses its own agent (Periphery). Verify its connection direction before claiming differentiator 1 against it |
-| Kamal | Multi-server Docker deployments with a zero-downtime proxy | CLI only, SSH-based, no dashboard |
-| Termix | Server management, SSH, Docker over SSH | Server operations tool, not an application deployment platform |
-| Portainer | Docker and Compose management | Centered on container management rather than building and releasing applications from source |
+| Coolify | PaaS tự host, nhiều server, deploy từ Git, rollback | Quản lý server qua SSH; tối thiểu theo tài liệu là 2 CPU / 2 GB RAM |
+| Dokploy | PaaS tự host, server từ xa, build server, Traefik | Quản lý server từ xa qua SSH; vai trò tùy chỉnh và audit log là tính năng Enterprise |
+| Komodo | Build và deploy trên nhiều server | Dùng agent riêng (Periphery). Cần kiểm tra hướng kết nối của nó trước khi khẳng định điểm khác biệt 1 so với Komodo |
+| Kamal | Deploy Docker nhiều server với proxy zero-downtime | Chỉ có CLI, dựa trên SSH, không có dashboard |
+| Termix | Quản lý server, SSH, Docker qua SSH | Công cụ vận hành server, không phải nền tảng deploy ứng dụng |
+| Portainer | Quản lý Docker và Compose | Tập trung vào quản lý container thay vì build và release ứng dụng từ mã nguồn |
 
-## 19.3. Product Priorities
+## 19.3. Ưu tiên sản phẩm
 
-1. Excellent multi-VPS deployment experience.
-2. Reliable Dockerfile and Compose deployments.
-3. Simple environment and secret management.
-4. Clear release history and rollback.
-5. Consistent application operations.
-6. Secure outbound Agent connectivity, with agentless SSH as a fallback.
-7. Small infrastructure footprint.
+1. Trải nghiệm deploy multi-VPS xuất sắc.
+2. Deploy Dockerfile và Compose đáng tin cậy.
+3. Quản lý environment và secret đơn giản.
+4. Lịch sử release và rollback rõ ràng.
+5. Vận hành ứng dụng nhất quán.
+6. Kết nối Agent outbound an toàn, với SSH không cần agent làm phương án dự phòng.
+7. Tốn ít tài nguyên hạ tầng.
 
-The product should optimize for developers who want the convenience of a PaaS while retaining control of their own VPS infrastructure.
+Sản phẩm nên tối ưu cho developer muốn sự tiện lợi của PaaS nhưng vẫn giữ quyền kiểm soát hạ tầng VPS của mình.
 
 ---
 
-# 20. Initial Product Milestone
+# 20. Cột mốc sản phẩm đầu tiên
 
-The first demonstrable product should support:
+Sản phẩm demo được đầu tiên cần hỗ trợ:
 
 ```text
 Developer
@@ -2899,45 +2920,50 @@ Route Domain (HTTPS)
 Application Online
 ```
 
-The first goal is not to build a complete DevOps platform.
+Mục tiêu đầu tiên không phải là xây một nền tảng DevOps hoàn chỉnh.
 
-The first goal is to make this workflow reliable, secure, observable, and easy to use.
+Mục tiêu đầu tiên là làm cho luồng công việc này đáng tin cậy, an toàn, quan sát được và dễ dùng.
 
-**Unified Server: Deploy and operate applications across your VPS infrastructure — without managing SSH and Docker manually.**
+**Unified Server: Deploy và vận hành ứng dụng trên hạ tầng VPS của bạn — không cần tự quản lý SSH và Docker.**
 
 ---
 
-# Appendix A. Revision Notes
+# Phụ lục A. Ghi chú phiên bản
+
+## v3.3 (2026-11-29)
+
+- Mục 16: thêm Phase 1.5 — Network & Ingress. Traefik, domain tùy chỉnh và HTTP-01 chuyển từ Phase 1 sang Phase 1.5; tiêu chí "online tại domain có HTTPS" và "chỉ mở 80/443" chuyển theo. Phase 0–3 (gồm 1.5) vẫn là MVP.
+- Phase 1.5 thêm: network do Agent quản lý theo environment, chặn publish host port, Agent tự cài Traefik ("Serve domains"). Thiết kế chi tiết trong `docs/architecture/phase-1-5-network.md`.
 
 ## v3.2 (2026-11-25)
 
-- Section 12: added the security layers diagram and five non-negotiable principles.
-- Principle 2 (CA separated from the Control Plane): new Certificate Signer process (3.2); the CA key is mounted only into `unified-signer`, never into the API container or the database (7.2, 12.10, 15.1). Previously the CA key was mounted into the Control Plane container.
-- Principle 5 (signed Agent binaries): Ed25519 signatures from the release pipeline are verified by the installer in the MVP, replacing the SHA-256 checksum served by the Control Plane; `--rollback` in the MVP, automatic rollback with self-update in P1 (12.4, 15.3, 6.16).
-- Principle 4 (operations governed by policy): new section 12.11, Operation Authorization, with ordered checks and a policy model by operation type, environment, and server across MVP, P1, and P2.
-- Principle 1 (no remote shell): container exec is off by default and container-only; pre-deploy commands run only inside the application's image (6.9, 8.10).
-- Principle 3: Agent certificates are bound to the server ID (`urn:unified-server:server:<id>`) (7.2).
-- Agent Gateway named and given rate limits (7.1). Threat model: compromised Control Plane updated; malicious Agent binary added.
+- Mục 12: thêm sơ đồ các lớp bảo mật và năm nguyên tắc không thể thương lượng.
+- Nguyên tắc 2 (CA tách biệt khỏi Control Plane): thêm process Certificate Signer mới (3.2); CA key chỉ được mount vào `unified-signer`, không bao giờ vào container API hay database (7.2, 12.10, 15.1). Trước đây CA key được mount vào container Control Plane.
+- Nguyên tắc 5 (binary Agent có chữ ký): chữ ký Ed25519 từ release pipeline được installer xác minh trong MVP, thay cho checksum SHA-256 do Control Plane phục vụ; `--rollback` trong MVP, rollback tự động kèm tự cập nhật ở P1 (12.4, 15.3, 6.16).
+- Nguyên tắc 4 (operation chịu sự quản lý của chính sách): thêm mục 12.11, Phân quyền operation, với các bước kiểm tra theo thứ tự và mô hình chính sách theo loại operation, environment và server qua MVP, P1 và P2.
+- Nguyên tắc 1 (không có remote shell): container exec mặc định tắt và chỉ trong container; lệnh pre-deploy chỉ chạy bên trong image của ứng dụng (6.9, 8.10).
+- Nguyên tắc 3: chứng chỉ Agent gắn với server ID (`urn:unified-server:server:<id>`) (7.2).
+- Đặt tên Agent Gateway và thêm giới hạn tốc độ (7.1). Threat model: cập nhật mục Control Plane bị chiếm quyền; thêm mục binary Agent độc hại.
 
 ## v3.1 (2026-11-25)
 
-- Section 12: added the ordered security priorities and the statement that no architecture is absolutely secure.
-- Threat model: added a compromised Agent process and expired Agent certificates.
-- Section 12.4: added Agent privilege isolation (compromised Control Plane vs. compromised Agent; non-root service user, systemd sandboxing, state directory permissions).
-- Section 12.6: the Docker privilege warning is required in the installation documentation and on the "Add server" screen.
-- Certificate renewal and revocation are MVP. Phase 1 now also covers server inventory, the operation allowlist from the first Agent release, the sandboxed installation, and Agent audit events.
-- Repository structure (section 14): `encryption/` replaces `secrets/`; added `platform/`, `store/`, and `deployments/agent/`.
-- Agent installation model: native binary supervised by systemd, with file layout, install flow, unit file, upgrade, uninstall, and local development (section 15.3). Install script and binaries are served by the Control Plane (section 6.16).
+- Mục 12: thêm thứ tự ưu tiên bảo mật và tuyên bố rằng không kiến trúc nào an toàn tuyệt đối.
+- Threat model: thêm process Agent bị chiếm quyền và chứng chỉ Agent hết hạn.
+- Mục 12.4: thêm cô lập đặc quyền của Agent (Control Plane bị chiếm quyền so với Agent bị chiếm quyền; service user không phải root, systemd sandboxing, quyền thư mục state).
+- Mục 12.6: cảnh báo đặc quyền Docker là bắt buộc trong tài liệu cài đặt và trên màn hình "Add server".
+- Gia hạn và thu hồi chứng chỉ thuộc MVP. Phase 1 nay bao gồm cả server inventory, allowlist operation từ bản Agent đầu tiên, cài đặt có sandbox và audit event của Agent.
+- Cấu trúc repository (mục 14): `encryption/` thay cho `secrets/`; thêm `platform/`, `store/` và `deployments/agent/`.
+- Mô hình cài đặt Agent: binary native do systemd giám sát, với bố cục file, luồng cài đặt, unit file, nâng cấp, gỡ cài đặt và phát triển cục bộ (mục 15.3). Script cài đặt và binary do Control Plane phục vụ (mục 6.16).
 
 ## v3 (2026-11-25)
 
-- MVP connectivity is Agent-only. Agentless SSH mode moved to P1 and is documented as lower assurance.
-- Priorities, roadmap, and Definition of Done aligned: P0 = Phases 0–3 = MVP. The security baseline moved to Phase 0; Domain & SSL and Release Management moved to P0.
-- Roadmap reorganized into vertical slices that follow section 20.
-- Added multi-VPS rules, deployment concurrency, the START_FIRST zero-downtime strategy, pre-deploy commands, and automatic rollback (sections 8.4 and 8.8–8.11).
-- Build rules: builder servers, short-lived Git credentials, bundled registry, per-operation pull credentials. Compose `build:` deferred to P1.
-- Domain & SSL: Traefik file provider (no Docker socket), proxy network convention, HTTP-01 vs DNS-01, no cross-VPS load balancing in the MVP.
-- Agent PKI, dedicated Agent listener with TLS passthrough, Agent-side policy enforcement, threat-to-mitigation table, key management and recovery.
-- Schema: added release_images, role_bindings, user_sessions, api_tokens, agent_registration_tokens, and registries; new columns for host keys, builders, variable kinds, and trigger types; River replaces the custom jobs table; unique index for active deployments.
-- API: setup, sessions, domains, registries, members and role bindings, audit events, API tokens, and Agent endpoints; one deployment request shape.
-- Added non-functional targets (section 2.2) and rewrote product differentiation (section 19).
+- Kết nối trong MVP chỉ dùng Agent. Chế độ SSH không cần agent chuyển sang P1 và được ghi rõ là có mức bảo đảm thấp hơn.
+- Thống nhất ưu tiên, roadmap và Definition of Done: P0 = Phase 0–3 = MVP. Security baseline chuyển sang Phase 0; Domain & SSL và Release Management chuyển lên P0.
+- Tổ chức lại roadmap thành các lát cắt dọc theo mục 20.
+- Thêm quy tắc multi-VPS, đồng thời trong deployment, chiến lược zero-downtime START_FIRST, lệnh pre-deploy và rollback tự động (mục 8.4 và 8.8–8.11).
+- Quy tắc build: builder server, Git credential ngắn hạn, registry đi kèm, credential pull theo từng operation. Compose `build:` hoãn sang P1.
+- Domain & SSL: Traefik file provider (không dùng Docker socket), quy ước proxy network, HTTP-01 so với DNS-01, không cân bằng tải giữa các VPS trong MVP.
+- PKI của Agent, listener Agent riêng với TLS passthrough, Agent tự thực thi chính sách, bảng đối chiếu mối đe dọa và biện pháp giảm thiểu, quản lý key và khôi phục.
+- Schema: thêm release_images, role_bindings, user_sessions, api_tokens, agent_registration_tokens và registries; thêm cột cho host key, builder, kind của biến và trigger type; River thay cho bảng jobs tự viết; unique index cho deployment đang hoạt động.
+- API: setup, session, domain, registry, thành viên và role binding, audit event, API token và endpoint Agent; một dạng request deployment duy nhất.
+- Thêm các mục tiêu phi chức năng (mục 2.2) và viết lại phần điểm khác biệt của sản phẩm (mục 19).

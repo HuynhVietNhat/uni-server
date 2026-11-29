@@ -9,10 +9,12 @@ import (
 type OperationType string
 
 const (
-	OpServerInfo            OperationType = "server.info"
-	OpServerMetrics         OperationType = "server.metrics"
-	OpDockerInfo            OperationType = "docker.info"
-	OpDockerListContainers  OperationType = "docker.list_containers"
+	OpServerInfo           OperationType = "server.info"
+	OpServerMetrics        OperationType = "server.metrics"
+	OpDockerInfo           OperationType = "docker.info"
+	OpDockerListContainers OperationType = "docker.list_containers"
+	// OpDockerListNetworks is a read-only extension of the spec 7.4 list.
+	OpDockerListNetworks    OperationType = "docker.list_networks"
 	OpContainerLogs         OperationType = "docker.container.logs"
 	OpContainerRestart      OperationType = "docker.container.restart"
 	OpContainerStop         OperationType = "docker.container.stop"
@@ -54,4 +56,31 @@ type Operation struct {
 	TimeoutSeconds int             `json:"timeout_seconds"`
 	Payload        json.RawMessage `json:"payload"`
 	CreatedAt      time.Time       `json:"created_at"`
+}
+
+// allowed is the operation allowlist (spec 7.4). There is no generic command
+// operation (spec 12.11).
+var allowed = map[OperationType]bool{
+	OpServerInfo: true, OpServerMetrics: true, OpDockerInfo: true, OpDockerListContainers: true, OpDockerListNetworks: true,
+	OpContainerLogs: true, OpContainerRestart: true, OpContainerStop: true, OpContainerStart: true,
+	OpBuildExecute: true, OpImagePull: true, OpComposeValidate: true, OpComposeDeploy: true,
+	OpComposeRemove: true, OpDeploymentHealthCheck: true, OpServiceDeploy: true, OpServiceRetire: true,
+	OpContainerRunOneOff: true, OpProxyApplyRoutes: true, OpPolicyDescribe: true,
+}
+
+// IsAllowed reports whether t is on the operation allowlist.
+func IsAllowed(t OperationType) bool {
+	return allowed[t]
+}
+
+// readOnly operations only read state. Re-running one is harmless, so the
+// Agent does not keep their results for duplicate detection.
+var readOnly = map[OperationType]bool{
+	OpServerInfo: true, OpServerMetrics: true, OpDockerInfo: true, OpDockerListContainers: true,
+	OpDockerListNetworks: true, OpContainerLogs: true, OpComposeValidate: true, OpPolicyDescribe: true,
+}
+
+// IsReadOnly reports whether t only reads state.
+func IsReadOnly(t OperationType) bool {
+	return readOnly[t]
 }

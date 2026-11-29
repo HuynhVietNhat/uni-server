@@ -39,3 +39,30 @@ WHERE id = sqlc.arg(id) AND organization_id = sqlc.arg(organization_id);
 -- name: DeleteServer :execrows
 DELETE FROM servers
 WHERE id = $1 AND organization_id = $2;
+
+-- name: UpdateServerFacts :exec
+-- Host facts reported by the Agent when it registers or connects.
+UPDATE servers
+SET hostname = sqlc.narg(hostname),
+    ip_address = sqlc.narg(ip_address),
+    os_name = sqlc.narg(os_name),
+    architecture = sqlc.narg(architecture),
+    docker_version = sqlc.narg(docker_version),
+    machine_id = sqlc.narg(machine_id),
+    updated_at = now()
+WHERE id = sqlc.arg(id);
+
+-- name: SetServerStatus :exec
+UPDATE servers
+SET status = sqlc.arg(status), updated_at = now()
+WHERE id = sqlc.arg(id);
+
+-- name: MarkStaleServersOffline :many
+-- Servers whose Agent missed its heartbeats (spec 7.7).
+UPDATE servers s
+SET status = 'OFFLINE', updated_at = now()
+FROM agents a
+WHERE a.server_id = s.id
+  AND s.status = 'ONLINE'
+  AND (a.last_seen_at IS NULL OR a.last_seen_at < sqlc.arg(seen_before))
+RETURNING s.id;

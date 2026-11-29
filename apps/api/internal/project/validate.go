@@ -2,7 +2,6 @@ package project
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -12,9 +11,6 @@ import (
 const (
 	maxNameLength        = 150
 	maxDescriptionLength = 1000
-	defaultPageSize      = 50
-	maxPageSize          = 200
-	maxOffset            = 1_000_000
 )
 
 // validateName trims name and derives its slug. problem is non-empty when
@@ -45,25 +41,4 @@ func validateDescription(description string) (clean *string, problem string) {
 		return nil, ""
 	}
 	return &trimmed, ""
-}
-
-// parsePage reads the ?limit and ?offset query parameters (spec 6: collection
-// endpoints are paginated). Missing values use the defaults.
-func parsePage(limitParam, offsetParam string) (limit, offset int, problem string) {
-	limit, offset = defaultPageSize, 0
-	if limitParam != "" {
-		n, err := strconv.Atoi(limitParam)
-		if err != nil || n < 1 || n > maxPageSize {
-			return 0, 0, fmt.Sprintf("limit must be between 1 and %d", maxPageSize)
-		}
-		limit = n
-	}
-	if offsetParam != "" {
-		n, err := strconv.Atoi(offsetParam)
-		if err != nil || n < 0 || n > maxOffset {
-			return 0, 0, fmt.Sprintf("offset must be between 0 and %d", maxOffset)
-		}
-		offset = n
-	}
-	return limit, offset, ""
 }

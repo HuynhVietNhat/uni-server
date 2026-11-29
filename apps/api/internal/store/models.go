@@ -282,6 +282,8 @@ type Server struct {
 	Status                string
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+	DockerVersion         *string
+	MachineID             *string
 }
 
 type ServerCredential struct {

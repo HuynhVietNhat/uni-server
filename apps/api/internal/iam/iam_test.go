@@ -2,13 +2,22 @@ package iam
 
 import "testing"
 
-func TestProjectPermissions(t *testing.T) {
+func TestPermissionMatrix(t *testing.T) {
 	allRoles := []Role{RoleOwner, RoleAdmin, RoleDeveloper, RoleOperator, RoleViewer}
 	allowed := map[Action][]Role{
 		ActionProjectView:   allRoles,
 		ActionProjectCreate: {RoleOwner, RoleAdmin},
 		ActionProjectUpdate: {RoleOwner, RoleAdmin},
 		ActionProjectDelete: {RoleOwner, RoleAdmin},
+		ActionServerView:    allRoles,
+		ActionServerCreate:  {RoleOwner, RoleAdmin},
+		ActionServerUpdate:  {RoleOwner, RoleAdmin},
+		ActionServerDelete:  {RoleOwner, RoleAdmin},
+		ActionAgentInstall:  {RoleOwner, RoleAdmin},
+		ActionAgentRevoke:   {RoleOwner, RoleAdmin},
+
+		ActionServerRuntimeView: allRoles,
+		ActionContainerLogsView: {RoleOwner, RoleAdmin, RoleDeveloper, RoleOperator},
 	}
 
 	for action, roles := range allowed {

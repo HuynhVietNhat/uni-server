@@ -8,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { AgentSection } from "./AgentSection";
 import { Detail, DetailList } from "./DetailList";
+import { RuntimeSection } from "./RuntimeSection";
 import { useDeleteServer, useServer, useUpdateServer } from "./hooks";
 import { ServerForm } from "./ServerForm";
 import { ServerStatusBadge } from "./ServerStatusBadge";
@@ -47,7 +48,7 @@ export function ServerDetailPage() {
     });
 
   return (
-    <div className="grid max-w-3xl gap-6">
+    <div className="grid max-w-5xl gap-6">
       <div>
         <BackLink />
         {editing ? (
@@ -84,6 +85,11 @@ export function ServerDetailPage() {
       </div>
 
       <AgentSection server={current} />
+
+      <RuntimeSection
+        serverId={current.id}
+        connected={current.status === "ONLINE" && !!current.agent && !current.agent.revoked_at}
+      />
 
       <section className="grid gap-4 rounded-xl border p-4">
         <h2 className="font-medium">Machine</h2>

@@ -1,8 +1,9 @@
 import { api, apiWithMeta, type PageMeta } from "@/lib/api";
 import { mockServersApi } from "./mock";
 
-// API contract for servers and agents (spec 6.2, 6.3). The backend implements
-// it in S1–S4; machine fields and `agent` are reported by the Agent.
+// API contract for servers and agents (spec 6.2, 6.3), implemented by
+// apps/api/internal/server and apps/api/internal/agent. Machine fields and
+// `agent` are reported by the Agent.
 
 export type ServerStatus = "PENDING" | "ONLINE" | "OFFLINE";
 
@@ -58,7 +59,7 @@ const httpServersApi: ServersApi = {
 
 /**
  * True when VITE_MOCK_API=true: server endpoints are served from browser
- * memory so the UI works before the backend exists. Remove after S1–S4.
+ * memory, for working on the UI without the backend.
  */
 export const isMockApi = import.meta.env.VITE_MOCK_API === "true";
 

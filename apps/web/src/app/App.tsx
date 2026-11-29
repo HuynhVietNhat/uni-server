@@ -9,6 +9,7 @@ import { SetupPage } from "@/features/auth/SetupPage";
 import { NewProjectPage } from "@/features/projects/NewProjectPage";
 import { ProjectDetailPage } from "@/features/projects/ProjectDetailPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
+import { ContainerLogsPage } from "@/features/servers/ContainerLogsPage";
 import { NewServerPage } from "@/features/servers/NewServerPage";
 import { ServerDetailPage } from "@/features/servers/ServerDetailPage";
 import { ServersPage } from "@/features/servers/ServersPage";
@@ -31,6 +32,7 @@ export function App() {
           <Route path="/servers" element={<ServersPage />} />
           <Route path="/servers/new" element={<NewServerPage />} />
           <Route path="/servers/:id" element={<ServerDetailPage />} />
+          <Route path="/servers/:id/containers/:container/logs" element={<ContainerLogsPage />} />
           {navigation
             .filter((item) => !implemented.has(item.path))
             .map((item) => (

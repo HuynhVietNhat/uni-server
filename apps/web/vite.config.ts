@@ -16,6 +16,8 @@ export default defineConfig({
       // The API runs on :8080, either in Docker or with `make run-api`.
       // 127.0.0.1 (not localhost) because Docker publishes the port on IPv4 only.
       "/api": { target: "http://127.0.0.1:8080", ws: true },
+      // Agent install script and binaries.
+      "/agent": { target: "http://127.0.0.1:8080" },
     },
   },
 });

@@ -1,0 +1,27 @@
+[Unit]
+Description=Unified Server Agent
+Documentation=https://github.com/your-org/unified-server
+# No Requires=docker.service: when Docker stops, the Agent keeps running and
+# reports that the Docker daemon is unavailable (spec 15.3).
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=unified-agent
+Group=unified-agent
+SupplementaryGroups=docker
+ExecStart=/usr/local/bin/unified-agent run --config /etc/unified-agent/agent.yaml
+Restart=always
+RestartSec=5
+StateDirectory=unified-agent
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/unified-agent
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

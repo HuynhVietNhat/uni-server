@@ -8,14 +8,17 @@ export type Action =
   | "server.update"
   | "server.delete"
   | "agent.install"
-  | "agent.revoke";
+  | "agent.revoke"
+  | "server.runtime.view"
+  | "container.logs.view";
 
 const everyone = ["OWNER", "ADMIN", "DEVELOPER", "OPERATOR", "VIEWER"];
 const admins = ["OWNER", "ADMIN"];
+// Logs can contain secrets, so Viewers may not read them.
+const operators = ["OWNER", "ADMIN", "DEVELOPER", "OPERATOR"];
 
-// Mirrors the permission matrix in apps/api/internal/iam/iam.go (server and
-// agent actions are added there in S1–S4). The UI uses it only to hide
-// actions the user cannot perform; the API enforces them.
+// Mirrors the permission matrix in apps/api/internal/iam/iam.go. The UI uses
+// it only to hide actions the user cannot perform; the API enforces them.
 const permissions: Record<Action, readonly string[]> = {
   "project.view": everyone,
   "project.create": admins,
@@ -27,6 +30,8 @@ const permissions: Record<Action, readonly string[]> = {
   "server.delete": admins,
   "agent.install": admins,
   "agent.revoke": admins,
+  "server.runtime.view": everyone,
+  "container.logs.view": operators,
 };
 
 /** Reports whether a user with this organization role may perform action. */

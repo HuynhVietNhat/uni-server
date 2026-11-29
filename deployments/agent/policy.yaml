@@ -1,0 +1,19 @@
+# Unified Server Agent: local deployment policy (spec 12.6).
+#
+# The Agent rejects every container option below unless it is allowed here,
+# whatever the Control Plane asks for. This file is owned by root and the
+# Agent can only read it. Restart the Agent after changing it:
+#   sudo systemctl restart unified-agent
+
+allow_privileged: false
+allow_host_network: false
+allow_host_pid: false
+allow_host_ipc: false
+allow_docker_socket_mount: false
+allow_devices: false
+
+# Capabilities that Compose files may add with cap_add, e.g. [NET_ADMIN].
+allowed_capabilities: []
+
+# Host directories that may be bind-mounted, e.g. [/srv/data].
+allowed_bind_mount_prefixes: []
