@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { formatRelative } from "@/lib/format";
 import { useCreateInstallCommand } from "./hooks";
+import { LocalTunnelGuide, loopbackInstallUrl } from "./LocalTunnelGuide";
 
 /**
  * Generates the one-time install command (spec 15.3) and shows the Docker
@@ -12,6 +13,8 @@ import { useCreateInstallCommand } from "./hooks";
 export function InstallAgentPanel({ serverId }: { serverId: string }) {
   const installCommand = useCreateInstallCommand(serverId);
   const result = installCommand.data;
+  // A command pointing at localhost needs a tunnel to work on a remote server.
+  const installUrl = result ? loopbackInstallUrl(result.command) : null;
 
   return (
     <div className="grid gap-4">
@@ -31,18 +34,25 @@ export function InstallAgentPanel({ serverId }: { serverId: string }) {
       </div>
 
       {result ? (
-        <div className="grid gap-2">
-          <p className="text-sm font-medium">Run this command on the server, as a user with sudo:</p>
-          <div className="flex items-start gap-2">
-            <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
-              <code>{result.command}</code>
-            </pre>
-            <CopyButton text={result.command} />
+        <div className="grid gap-4">
+          {installUrl && <LocalTunnelGuide installUrl={installUrl} />}
+          <div className="grid gap-2">
+            <p className="text-sm font-medium">
+              {installUrl
+                ? "2. On the server, run this command as a user with sudo:"
+                : "Run this command on the server, as a user with sudo:"}
+            </p>
+            <div className="flex items-start gap-2">
+              <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted p-3 font-mono text-xs">
+                <code>{result.command}</code>
+              </pre>
+              <CopyButton text={result.command} />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              The command contains a one-time token that expires {formatRelative(result.expires_at)}. It is shown
+              only once; generate a new command if you lose it. This page updates when the agent connects.
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            The command contains a one-time token that expires {formatRelative(result.expires_at)}. It is shown only
-            once; generate a new command if you lose it. This page updates when the agent connects.
-          </p>
         </div>
       ) : (
         <div className="grid justify-items-start gap-3">
